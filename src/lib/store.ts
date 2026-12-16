@@ -1,0 +1,346 @@
+import { useSyncExternalStore } from 'react'
+import { Preferences } from '@capacitor/preferences'
+import buzzPacksRaw from '../data/buzzPacks.json'
+
+export type Link = {
+  id: string
+  n: number
+  title: string
+  speaker: string
+  videoId: string
+  url: string
+  note?: string
+}
+
+export type Collection = {
+  id: string
+  name: string
+  kind: 'buzz' | 'cep' | 'folder'
+  folderId?: string
+  links: Link[]
+}
+
+export type Progress = { t: number; d: number; done: boolean; at: number }
+
+export type Folder = { id: string; name: string; color: string }
+
+export type Filter = { id: string; name: string; color: string; linkIds: string[] }
+
+export type State = {
+  progress: Record<string, Progress>
+  lastId?: string
+  cep: Collection[]
+  folders: Folder[]
+  custom: Collection[]
+  filters: Filter[]
+  autoNext: boolean
+  rate: number
+  recent: string[]
+}
+
+export const BUZZ: Collection[] = (buzzPacksRaw as Omit<Collection, 'kind'>[]).map((p) => ({
+  ...p,
+  kind: 'buzz' as const,
+}))
+
+const KEY = 'bzl:v1'
+
+const initial: State = {
+  progress: {},
+  cep: [],
+  folders: [],
+  custom: [],
+  filters: [],
+  autoNext: true,
+  rate: 1,
+  recent: [],
+}
+
+function load(): State {
+  try {
+    const raw = localStorage.getItem(KEY)
+    if (raw) return { ...initial, ...JSON.parse(raw) }
+  } catch {
+    /* ignore */
+  }
+  return initial
+}
+
+let state: State = load()
+const subs = new Set<() => void>()
+let saveTimer: number | undefined
+
+function persist() {
+  const json = JSON.stringify(state)
+  try {
+    localStorage.setItem(KEY, json)
+  } catch {
+    /* ignore */
+  }
+  // Native backup (survives WebView storage clears)
+  window.clearTimeout(saveTimer)
+  saveTimer = window.setTimeout(() => {
+    Preferences.set({ key: KEY, value: json }).catch(() => {})
+  }, 800)
+}
+
+/** Restore from native Preferences if WebView storage was wiped. */
+export async function hydrateFromNative() {
+  if (localStorage.getItem(KEY)) return
+  try {
+    const { value } = await Preferences.get({ key: KEY })
+    if (value) {
+      state = { ...initial, ...JSON.parse(value) }
+      localStorage.setItem(KEY, value)
+      subs.forEach((f) => f())
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+export function getState() {
+  return state
+}
+
+export function setState(fn: (s: State) => Partial<State>) {
+  state = { ...state, ...fn(state) }
+  persist()
+  subs.forEach((f) => f())
+}
+
+export function replaceState(next: State) {
+  state = { ...initial, ...next }
+  persist()
+  subs.forEach((f) => f())
+}
+
+export function subscribe(f: () => void) {
+  subs.add(f)
+  return () => subs.delete(f)
+}
+
+export function useStore<T>(sel: (s: State) => T): T {
+  return useSyncExternalStore(subscribe, () => sel(state))
+}
+
+/* ------------------------------------------------------------------ */
+/* Derived helpers                                                     */
+/* ------------------------------------------------------------------ */
+
+export function allCollections(s: State = state): Collection[] {
+  return [...BUZZ, ...s.cep, ...(s.custom ?? [])]
+}
+
+export function findLink(id: string | undefined, s: State = state) {
+  if (!id) return undefined
+  for (const c of allCollections(s)) {
+    const l = c.links.find((x) => x.id === id)
+    if (l) return { link: l, collection: c }
+  }
+  return undefined
+}
+
+export type Status = 'done' | 'partial' | 'new'
+
+export function statusOf(p: Progress | undefined): Status {
+  if (!p) return 'new'
+  if (p.done) return 'done'
+  if (p.t > 3) return 'partial'
+  return 'new'
+}
+
+/** First link not yet finished in a collection (the "next up" card). */
+export function nextUpIn(c: Collection, progress: Record<string, Progress>) {
+  return c.links.find((l) => !progress[l.id]?.done)
+}
+
+/** The collection the listener is currently working through. */
+export function currentCollection(list: Collection[], s: State) {
+  const last = findLink(s.lastId, s)
+  if (last && list.includes(last.collection) && nextUpIn(last.collection, s.progress)) return last.collection
+  return list.find((c) => nextUpIn(c, s.progress)) ?? list[list.length - 1]
+}
+
+/** The packs that sit next to each other in one tab (Buzz / CEP / a custom folder). */
+export function groupOf(c: Collection, s: State = state): Collection[] {
+  if (c.kind === 'buzz') return BUZZ
+  if (c.kind === 'cep') return s.cep
+  return s.custom.filter((x) => x.folderId === c.folderId)
+}
+
+/** What should play after `id` finishes. */
+export function linkAfter(id: string, s: State = state) {
+  const found = findLink(id, s)
+  if (!found) return undefined
+  const { collection } = found
+  const idx = collection.links.findIndex((l) => l.id === id)
+  const restInPack = collection.links.slice(idx + 1).find((l) => !s.progress[l.id]?.done)
+  if (restInPack) return restInPack
+  const group = groupOf(collection, s)
+  const ci = group.indexOf(collection)
+  for (const c of group.slice(ci + 1)) {
+    const n = nextUpIn(c, s.progress)
+    if (n) return n
+  }
+  return undefined
+}
+
+export function linkBefore(id: string, s: State = state) {
+  const found = findLink(id, s)
+  if (!found) return undefined
+  const { collection } = found
+  const idx = collection.links.findIndex((l) => l.id === id)
+  if (idx > 0) return collection.links[idx - 1]
+  const group = groupOf(collection, s)
+  const prev = group[group.indexOf(collection) - 1]
+  return prev?.links[prev.links.length - 1]
+}
+
+/* ------------------------------------------------------------------ */
+/* Mutations                                                           */
+/* ------------------------------------------------------------------ */
+
+export function saveProgress(id: string, t: number, d: number, done?: boolean) {
+  setState((s) => {
+    const prev = s.progress[id]
+    const isDone = done ?? (prev?.done || (d > 0 && t / d >= 0.95))
+    return {
+      progress: { ...s.progress, [id]: { t: isDone ? 0 : t, d: d || prev?.d || 0, done: isDone, at: Date.now() } },
+      lastId: id,
+    }
+  })
+}
+
+export function setDone(id: string, done: boolean) {
+  setState((s) => {
+    const prev = s.progress[id]
+    return { progress: { ...s.progress, [id]: { t: 0, d: prev?.d ?? 0, done, at: Date.now() } } }
+  })
+}
+
+export function resetProgress(id: string) {
+  setState((s) => {
+    const next = { ...s.progress }
+    delete next[id]
+    return { progress: next }
+  })
+}
+
+export const uid = () => Math.random().toString(36).slice(2, 9)
+
+const TH_MONTHS = [
+  'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
+  'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม',
+]
+
+export function monthKey(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+}
+
+export function monthLabel(key: string) {
+  const [y, m] = key.split('-').map(Number)
+  return `${TH_MONTHS[m - 1]} ${y + 543}`
+}
+
+export function addCepLinks(month: string, links: Omit<Link, 'id' | 'n'>[]) {
+  setState((s) => {
+    const cep = [...s.cep]
+    let c = cep.find((x) => x.id === `cep-${month}`)
+    if (!c) {
+      c = { id: `cep-${month}`, name: `CEP ${monthLabel(month)}`, kind: 'cep', links: [] }
+      cep.push(c)
+    } else {
+      c = { ...c, links: [...c.links] }
+      cep[cep.findIndex((x) => x.id === c!.id)] = c
+    }
+    for (const l of links) c.links.push({ ...l, id: `cep-${uid()}`, n: c.links.length + 1 })
+    cep.sort((a, b) => a.id.localeCompare(b.id))
+    return { cep }
+  })
+}
+
+/** Edit a user-added link (CEP or custom folder). */
+export function updateCepLink(id: string, patch: Partial<Link>) {
+  const upd = (list: Collection[]) => list.map((c) => ({ ...c, links: c.links.map((l) => (l.id === id ? { ...l, ...patch } : l)) }))
+  setState((s) => ({ cep: upd(s.cep), custom: upd(s.custom) }))
+}
+
+/** Delete a user-added link (CEP or custom folder). Empty packs disappear. */
+export function deleteCepLink(id: string) {
+  const del = (list: Collection[]) =>
+    list
+      .map((c) => ({ ...c, links: c.links.filter((l) => l.id !== id).map((l, i) => ({ ...l, n: i + 1 })) }))
+      .filter((c) => c.links.length > 0)
+  setState((s) => ({
+    cep: del(s.cep),
+    custom: del(s.custom),
+    filters: s.filters.map((f) => ({ ...f, linkIds: f.linkIds.filter((x) => x !== id) })),
+  }))
+}
+
+/* ---------------- custom folders ---------------- */
+
+export function addFolder(name: string, color: string) {
+  const id = `fd-${uid()}`
+  setState((s) => ({ folders: [...s.folders, { id, name, color }] }))
+  return id
+}
+
+export function updateFolder(id: string, patch: Partial<Folder>) {
+  setState((s) => ({ folders: s.folders.map((f) => (f.id === id ? { ...f, ...patch } : f)) }))
+}
+
+export function deleteFolder(id: string) {
+  setState((s) => {
+    const gone = new Set(s.custom.filter((c) => c.folderId === id).flatMap((c) => c.links.map((l) => l.id)))
+    return {
+      folders: s.folders.filter((f) => f.id !== id),
+      custom: s.custom.filter((c) => c.folderId !== id),
+      filters: s.filters.map((f) => ({ ...f, linkIds: f.linkIds.filter((x) => !gone.has(x)) })),
+    }
+  })
+}
+
+export function folderPacks(folderId: string, s: State = state) {
+  return s.custom.filter((c) => c.folderId === folderId)
+}
+
+export function addFolderLinks(folderId: string, packName: string, links: Omit<Link, 'id' | 'n'>[]) {
+  const name = packName.trim() || 'ทั่วไป'
+  setState((s) => {
+    const custom = [...s.custom]
+    const i = custom.findIndex((c) => c.folderId === folderId && c.name === name)
+    const c: Collection =
+      i >= 0 ? { ...custom[i], links: [...custom[i].links] } : { id: `fc-${uid()}`, name, kind: 'folder', folderId, links: [] }
+    for (const l of links) c.links.push({ ...l, id: `fl-${uid()}`, n: c.links.length + 1 })
+    if (i >= 0) custom[i] = c
+    else custom.push(c)
+    return { custom }
+  })
+}
+
+export function renamePack(collectionId: string, name: string) {
+  setState((s) => ({ custom: s.custom.map((c) => (c.id === collectionId ? { ...c, name } : c)) }))
+}
+
+export function upsertFilter(f: Filter) {
+  setState((s) => {
+    const exists = s.filters.some((x) => x.id === f.id)
+    return { filters: exists ? s.filters.map((x) => (x.id === f.id ? f : x)) : [...s.filters, f] }
+  })
+}
+
+export function deleteFilter(id: string) {
+  setState((s) => ({ filters: s.filters.filter((f) => f.id !== id) }))
+}
+
+export function toggleInFilter(filterId: string, linkId: string) {
+  setState((s) => ({
+    filters: s.filters.map((f) =>
+      f.id !== filterId
+        ? f
+        : { ...f, linkIds: f.linkIds.includes(linkId) ? f.linkIds.filter((x) => x !== linkId) : [...f.linkIds, linkId] },
+    ),
+  }))
+}

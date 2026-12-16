@@ -1,0 +1,156 @@
+package com.buzzolute.link;
+
+import android.annotation.SuppressLint;
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.PowerManager;
+import android.provider.Settings;
+import androidx.core.content.ContextCompat;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+
+@CapacitorPlugin(name = "BgAudio")
+public class BgAudioPlugin extends Plugin {
+
+    private static BgAudioPlugin instance;
+
+    @Override
+    public void load() {
+        instance = this;
+        handleWidgetIntent(getActivity().getIntent());
+    }
+
+    @Override
+    protected void handleOnNewIntent(Intent intent) {
+        super.handleOnNewIntent(intent);
+        handleWidgetIntent(intent);
+    }
+
+    /** A widget button opened the app (player was not running): forward the action to JS. */
+    private void handleWidgetIntent(Intent intent) {
+        if (intent == null) return;
+        String a = intent.getStringExtra(WidgetUpdater.EXTRA_ACTION);
+        if (a == null) return;
+        intent.removeExtra(WidgetUpdater.EXTRA_ACTION);
+        JSObject o = new JSObject();
+        o.put("action", a);
+        o.put("fromWidget", true);
+        notifyListeners("action", o, true);
+    }
+
+    @PluginMethod
+    public void widget(PluginCall call) {
+        WidgetUpdater.save(
+            getContext(),
+            call.getString("id", ""),
+            call.getString("title", ""),
+            call.getString("subtitle", ""),
+            call.getString("pack", ""),
+            call.getString("next", ""),
+            call.getString("artwork", null),
+            call.getBoolean("playing", false),
+            (long) (call.getDouble("position", 0.0) * 1000),
+            (long) (call.getDouble("duration", 0.0) * 1000)
+        );
+        call.resolve();
+    }
+
+    /** Called by PlaybackService when the user presses a notification / headset button. */
+    static void emit(String action, Long positionMs) {
+        if (instance == null) return;
+        JSObject o = new JSObject();
+        o.put("action", action);
+        if (positionMs != null) o.put("position", positionMs / 1000.0);
+        instance.notifyListeners("action", o, true);
+    }
+
+    @Override
+    public Boolean shouldOverrideLoad(Uri url) {
+        // Let YouTube embed iframes load inside the WebView instead of being bounced to an external app.
+        String host = url.getHost();
+        String path = url.getPath();
+        if (host != null && path != null && (host.endsWith("youtube.com") || host.endsWith("youtube-nocookie.com")) && path.startsWith("/embed/")) {
+            return false;
+        }
+        return null;
+    }
+
+    private Intent baseIntent(PluginCall call, String action) {
+        Intent i = new Intent(getContext(), PlaybackService.class);
+        i.setAction(action);
+        i.putExtra("playing", call.getBoolean("playing", false));
+        i.putExtra("position", (long) (call.getDouble("position", 0.0) * 1000));
+        i.putExtra("duration", (long) (call.getDouble("duration", 0.0) * 1000));
+        i.putExtra("rate", call.getFloat("rate", 1f));
+        return i;
+    }
+
+    @PluginMethod
+    public void start(PluginCall call) {
+        Intent i = baseIntent(call, PlaybackService.ACTION_START);
+        i.putExtra("title", call.getString("title", ""));
+        i.putExtra("artist", call.getString("artist", ""));
+        i.putExtra("artwork", call.getString("artwork", null));
+        try {
+            ContextCompat.startForegroundService(getContext(), i);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("start failed: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void update(PluginCall call) {
+        if (!PlaybackService.isRunning()) {
+            call.resolve();
+            return;
+        }
+        Intent i = baseIntent(call, PlaybackService.ACTION_UPDATE);
+        try {
+            getContext().startService(i);
+        } catch (Exception ignored) {}
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void stop(PluginCall call) {
+        getContext().stopService(new Intent(getContext(), PlaybackService.class));
+        call.resolve();
+    }
+
+    private boolean ignoring() {
+        PowerManager pm = (PowerManager) getContext().getSystemService(Context.POWER_SERVICE);
+        return pm != null && pm.isIgnoringBatteryOptimizations(getContext().getPackageName());
+    }
+
+    @PluginMethod
+    public void isIgnoringBatteryOptimizations(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("ignoring", ignoring());
+        call.resolve(r);
+    }
+
+    @SuppressLint("BatteryLife")
+    @PluginMethod
+    public void requestIgnoreBatteryOptimizations(PluginCall call) {
+        if (!ignoring()) {
+            try {
+                Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                i.setData(Uri.parse("package:" + getContext().getPackageName()));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(i);
+            } catch (Exception e) {
+                Intent i = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(i);
+            }
+        }
+        JSObject r = new JSObject();
+        r.put("ignoring", ignoring());
+        call.resolve(r);
+    }
+}

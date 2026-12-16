@@ -1,0 +1,463 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
+import { CalendarDays, FolderClosed, FolderPlus, Pencil, Plus, Search, Settings2, Sparkles } from 'lucide-react'
+import { App as CapApp } from '@capacitor/app'
+import { SystemBars, SystemBarsStyle } from '@capacitor/core'
+import {
+  BUZZ, currentCollection, hydrateFromNative, monthKey, nextUpIn, statusOf, useStore, type Collection, type Link,
+} from './lib/store'
+import { initNativeBridge, play, usePlayer } from './lib/player'
+import { isNative, popBack, tap } from './lib/native'
+import { applyNow, checkUpdate, useOta } from './lib/ota'
+import { HeroCard } from './components/HeroCard'
+import { PackRow } from './components/PackRow'
+import { Player, MINI_H } from './components/Player'
+import { SearchOverlay } from './components/SearchOverlay'
+import { AddCepSheet, CardActions, FilterEditor, FolderSheet, SettingsSheet } from './components/Sheets'
+import { FolderTabs } from './components/ui/FolderTabs'
+import { IconButton } from './components/ui/Primitives'
+
+/** 'buzz' | 'cep' | a custom folder id */
+type Tab = string
+
+export default function App() {
+  const progress = useStore((s) => s.progress)
+  const cep = useStore((s) => s.cep)
+  const custom = useStore((s) => s.custom)
+  const folders = useStore((s) => s.folders)
+  const filters = useStore((s) => s.filters)
+  const lastId = useStore((s) => s.lastId)
+  const playingId = usePlayer((s) => s.id)
+  const expanded = usePlayer((s) => s.expanded)
+
+  const [tab, setTab] = useState<Tab>('buzz')
+  const [filter, setFilter] = useState<string>('all')
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [actionId, setActionId] = useState<string>()
+  const [filterEdit, setFilterEdit] = useState<{ open: boolean; id?: string; seed?: string }>({ open: false })
+  const [cepEdit, setCepEdit] = useState<{ open: boolean; link?: Link; folderId?: string }>({ open: false })
+  const [folderEdit, setFolderEdit] = useState<{ open: boolean; id?: string }>({ open: false })
+  const scroller = useRef<HTMLDivElement>(null)
+  const [compact, setCompact] = useState(false)
+  const ota = useOta()
+  const [otaHidden, setOtaHidden] = useState(false)
+
+  /* ---------- native wiring ---------- */
+  useEffect(() => {
+    hydrateFromNative()
+    initNativeBridge()
+    if (!isNative) return
+    const h = CapApp.addListener('backButton', () => {
+      if (!popBack()) CapApp.minimizeApp()
+    })
+    // look for a free patch update at launch and whenever the app comes back to the front
+    const t = window.setTimeout(() => checkUpdate(), 4000)
+    const r = CapApp.addListener('resume', () => checkUpdate())
+    return () => {
+      window.clearTimeout(t)
+      h.then((x) => x.remove())
+      r.then((x) => x.remove())
+    }
+  }, [])
+  useEffect(() => {
+    if (!isNative) return
+    const dark = window.matchMedia('(prefers-color-scheme: dark)').matches
+    SystemBars.setStyle({ style: expanded || dark ? SystemBarsStyle.Dark : SystemBarsStyle.Light }).catch(() => {})
+  }, [expanded])
+
+  /* ---------- data for current tab/filter ---------- */
+  const folder = folders.find((f) => f.id === tab)
+  // a deleted folder falls back to Buzz Pack
+  useEffect(() => {
+    if (tab !== 'buzz' && tab !== 'cep' && !folder) setTab('buzz')
+  }, [tab, folder])
+  const collections: Collection[] = useMemo(
+    () => (tab === 'buzz' ? BUZZ : tab === 'cep' ? [...cep].reverse() : custom.filter((c) => c.folderId === tab)),
+    [tab, cep, custom],
+  )
+  const current = useMemo(
+    () => currentCollection(collections, { progress, cep, custom, lastId } as never),
+    [collections, progress, cep, custom, lastId],
+  )
+  const customFilter = filters.find((f) => f.id === filter)
+  const rows = useMemo(() => {
+    return collections
+      .map((c) => {
+        let links = c.links
+        if (filter === 'partial' || filter === 'new' || filter === 'done') links = links.filter((l) => statusOf(progress[l.id]) === filter)
+        else if (customFilter) links = links.filter((l) => customFilter.linkIds.includes(l.id))
+        return { c, links }
+      })
+      .filter((r) => r.links.length > 0)
+  }, [collections, filter, customFilter, progress])
+
+  const fallback = nextUpIn(current ?? BUZZ[0], progress) ?? BUZZ[0].links[0]
+  const totalBuzz = BUZZ.reduce((a, c) => a + c.links.length, 0)
+  const doneBuzz = BUZZ.reduce((a, c) => a + c.links.filter((l) => progress[l.id]?.done).length, 0)
+  const cepThisMonth = cep.find((c) => c.id === `cep-${monthKey()}`)
+
+  /* ---------- vertical "lock row" focus effect ---------- */
+  useEffect(() => {
+    const el = scroller.current
+    if (!el) return
+    let raf = 0
+    const update = () => {
+      raf = 0
+      setCompact(el.scrollTop > 64)
+      const mid = el.clientHeight * 0.48
+      el.querySelectorAll<HTMLElement>('[data-row]').forEach((row) => {
+        const r = row.getBoundingClientRect()
+        const c = r.top + r.height / 2
+        const a = Math.min(1, Math.abs(c - mid) / (r.height * 1.1))
+        const inner = row.firstElementChild as HTMLElement
+        inner.style.transform = `scale(${1 - a * 0.1})`
+        inner.style.opacity = String(1 - a * 0.5)
+        inner.style.filter = a > 0.55 ? `saturate(${1 - (a - 0.55)})` : ''
+      })
+    }
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(update)
+    }
+    update()
+    el.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      el.removeEventListener('scroll', onScroll)
+      cancelAnimationFrame(raf)
+    }
+  }, [rows])
+
+  // center the current pack when the tab changes (and on first load)
+  const scrollToRow = useCallback((id: string | undefined, smooth: boolean) => {
+    const el = scroller.current
+    const row = id ? el?.querySelector<HTMLElement>(`[data-row="${id}"]`) : null
+    if (!el || !row) return
+    const top = row.offsetTop - el.clientHeight / 2 + row.offsetHeight / 2
+    el.scrollTo({ top, behavior: smooth ? 'smooth' : 'instant' })
+  }, [])
+  const didInit = useRef<Tab | null>(null)
+  useLayoutEffect(() => {
+    if (didInit.current === tab) return
+    didInit.current = tab
+    const first = tab === 'buzz' && current && current !== BUZZ[0]
+    if (first) requestAnimationFrame(() => scrollToRow(current.id, false))
+    else scroller.current?.scrollTo({ top: 0 })
+  }, [tab, current, scrollToRow])
+
+  const onPlay = useCallback((l: Link, fromStart?: boolean) => {
+    play(l.id, { expand: true, fromStart })
+  }, [])
+  const onMore = useCallback((l: Link) => setActionId(l.id), [])
+
+  const chips: { id: string; label: string; color?: string }[] = [
+    { id: 'all', label: 'ทั้งหมด' },
+    { id: 'partial', label: 'ฟังค้าง' },
+    { id: 'new', label: 'ยังไม่ฟัง' },
+    { id: 'done', label: 'ฟังแล้ว' },
+    ...filters.map((f) => ({ id: f.id, label: f.name, color: f.color })),
+  ]
+
+  return (
+    <div className="relative h-full overflow-hidden">
+      {/* compact nav bar (appears on scroll – iOS large-title behaviour) */}
+      <div
+        className={`glass fixed inset-x-0 top-0 z-30 transition-[opacity,box-shadow] duration-300 ${compact ? 'opacity-100 shadow-[0_0.5px_0_var(--sep)]' : 'pointer-events-none opacity-0'}`}
+        style={{ paddingTop: 'var(--safe-top)' }}
+      >
+        <div className="flex h-12 items-center justify-between px-4">
+          <div className="w-20" />
+          <div className="text-[17px] font-semibold tracking-tight">{tab === 'buzz' ? 'Buzz Pack' : tab === 'cep' ? 'CEP' : folder?.name}</div>
+          <div className="flex w-20 justify-end gap-2">
+            <IconButton label="ค้นหา" className="h-8 w-8" onClick={() => setSearchOpen(true)}>
+              <Search size={17} />
+            </IconButton>
+          </div>
+        </div>
+      </div>
+
+      <div
+        ref={scroller}
+        className="no-scrollbar h-full snap-y snap-mandatory overflow-y-auto overscroll-y-contain"
+        style={{ scrollPaddingTop: 'calc(var(--safe-top) + 48px)' }}
+      >
+        {/* ---------- large title ---------- */}
+        <header className="snap-start px-5 pb-4" style={{ paddingTop: 'calc(var(--safe-top) + 14px)' }}>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <img src="./logo.png" alt="" className="-my-2 h-9 w-auto object-contain" />
+              <div className="text-[13px] font-semibold uppercase tracking-[0.12em] text-label-2">Buzzolution Pack</div>
+            </div>
+            <div className="flex gap-2">
+              <IconButton label="ค้นหา" onClick={() => setSearchOpen(true)}>
+                <Search size={19} />
+              </IconButton>
+              <IconButton label="ตั้งค่า" onClick={() => setSettingsOpen(true)}>
+                <Settings2 size={19} />
+              </IconButton>
+            </div>
+          </div>
+          <h1 className="mt-1 text-[38px] font-extrabold leading-none tracking-[-0.035em]">
+            Buzzolute<span className="text-gradient">Link</span>
+          </h1>
+        </header>
+
+        <div className="snap-start pb-5" style={{ scrollMarginTop: 'calc(var(--safe-top) + 56px)' }}>
+          <HeroCard fallback={fallback} onPlay={(l) => onPlay(l)} />
+        </div>
+
+        {/* ---------- folder tabs + panel ---------- */}
+        <div className="snap-start" style={{ scrollMarginTop: 'calc(var(--safe-top) + 48px)' }}>
+          <div className="px-4">
+            <FolderTabs<Tab>
+              tabs={[
+                { id: 'buzz', label: 'Buzz Pack', icon: <FolderClosed size={18} />, badge: `${doneBuzz}/${totalBuzz}` },
+                { id: 'cep', label: 'CEP', icon: <CalendarDays size={18} />, badge: cepThisMonth ? String(cepThisMonth.links.length) : undefined },
+                ...folders.map((f) => ({
+                  id: f.id,
+                  label: f.name,
+                  icon: <FolderClosed size={18} style={{ color: f.color }} />,
+                })),
+              ]}
+              value={tab}
+              onChange={(t) => {
+                setTab(t)
+                setFilter('all')
+              }}
+              trailing={
+                <motion.button
+                  whileTap={{ scale: 0.9 }}
+                  aria-label="สร้างโฟลเดอร์"
+                  onClick={() => {
+                    tap()
+                    setFolderEdit({ open: true })
+                  }}
+                  className="grid h-9 w-9 place-items-center rounded-full bg-fill text-label-2"
+                >
+                  <FolderPlus size={18} />
+                </motion.button>
+              }
+            />
+          </div>
+          <div className="rounded-t-[30px] bg-card pt-4">
+            {/* filter chips */}
+            <div className="no-scrollbar flex gap-2 overflow-x-auto px-4 pb-1">
+              {chips.map((c) => {
+                const active = filter === c.id
+                const custom = !!c.color
+                return (
+                  <motion.button
+                    key={c.id}
+                    whileTap={{ scale: 0.94 }}
+                    onClick={() => {
+                      tap()
+                      if (active && custom) setFilterEdit({ open: true, id: c.id })
+                      else setFilter(c.id)
+                    }}
+                    className={`relative flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[14px] font-semibold ${active ? 'text-bg' : 'bg-fill text-label'}`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="chip"
+                        className="absolute inset-0 rounded-full"
+                        style={{ background: c.color ?? 'var(--label)' }}
+                        transition={{ type: 'spring', stiffness: 500, damping: 38 }}
+                      />
+                    )}
+                    {custom && !active && <span className="relative h-2.5 w-2.5 rounded-full" style={{ background: c.color }} />}
+                    <span className={`relative ${active && custom ? 'text-white' : ''}`}>{c.label}</span>
+                    {active && custom && <Pencil size={13} className="relative text-white/85" />}
+                  </motion.button>
+                )
+              })}
+              <motion.button
+                whileTap={{ scale: 0.94 }}
+                onClick={() => setFilterEdit({ open: true })}
+                className="flex h-9 shrink-0 items-center gap-1 rounded-full border border-dashed border-label-3 px-3.5 text-[14px] font-semibold text-label-2"
+              >
+                <Plus size={15} /> ตัวกรอง
+              </motion.button>
+            </div>
+
+            {tab === 'cep' && (
+              <div className="mx-4 mt-4 flex items-center gap-3 rounded-[20px] bg-gradient-to-br from-[#ff9f0a]/15 via-[#ff375f]/10 to-[#bf5af2]/15 p-4">
+                <div className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-[#ff9f0a] via-[#ff375f] to-[#bf5af2] text-white">
+                  <Sparkles size={20} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[15px] font-semibold">ลิงก์พิเศษประจำเดือน</div>
+                  <div className="text-[12px] leading-snug text-label-2">วางลิงก์เดียวหรือข้อความจากแชททั้งชุดก็ได้</div>
+                </div>
+                <motion.button
+                  whileTap={{ scale: 0.92 }}
+                  onClick={() => {
+                    tap()
+                    setCepEdit({ open: true })
+                  }}
+                  className="flex h-10 items-center gap-1 rounded-full bg-label px-4 text-[14px] font-semibold text-bg"
+                >
+                  <Plus size={16} strokeWidth={2.6} /> เพิ่ม
+                </motion.button>
+              </div>
+            )}
+
+            {folder && (
+              <div className="mx-4 mt-4 flex items-center gap-3 rounded-[20px] p-4" style={{ background: `color-mix(in srgb, ${folder.color} 13%, transparent)` }}>
+                <div className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl text-white" style={{ background: folder.color }}>
+                  <FolderClosed size={20} />
+                </div>
+                <button className="min-w-0 flex-1 text-left" onClick={() => setFolderEdit({ open: true, id: folder.id })}>
+                  <div className="flex items-center gap-1.5 truncate text-[15px] font-semibold">
+                    {folder.name} <Pencil size={13} className="shrink-0 text-label-2" />
+                  </div>
+                  <div className="text-[12px] leading-snug text-label-2">
+                    {collections.length} ชุด · {collections.reduce((a, c) => a + c.links.length, 0)} ลิงก์
+                  </div>
+                </button>
+                <motion.button
+                  whileTap={{ scale: 0.92 }}
+                  onClick={() => {
+                    tap()
+                    setCepEdit({ open: true, folderId: folder.id })
+                  }}
+                  className="flex h-10 items-center gap-1 rounded-full bg-label px-4 text-[14px] font-semibold text-bg"
+                >
+                  <Plus size={16} strokeWidth={2.6} /> เพิ่ม
+                </motion.button>
+              </div>
+            )}
+
+            <AnimatePresence mode="popLayout" initial={false}>
+              <motion.div
+                key={tab + filter}
+                initial={{ opacity: 0, x: tab === 'cep' ? 30 : -30 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0 }}
+                transition={{ type: 'spring', damping: 30, stiffness: 300 }}
+                className="pt-2"
+              >
+                {rows.map(({ c, links }) => (
+                  <PackRow
+                    key={c.id}
+                    collection={c}
+                    links={links}
+                    progress={progress}
+                    playingId={playingId}
+                    isCurrent={c === current && filter === 'all'}
+                    onPlay={onPlay}
+                    onMore={onMore}
+                  />
+                ))}
+                {rows.length === 0 && (
+                  <EmptyState tab={tab} filter={filter} onAdd={() => setCepEdit({ open: true, folderId: folder?.id })} onEditFilter={() => setFilterEdit({ open: true, id: filter })} />
+                )}
+              </motion.div>
+            </AnimatePresence>
+            <div style={{ height: `calc(var(--safe-bottom) + ${MINI_H + 40}px)` }} />
+          </div>
+        </div>
+      </div>
+
+      <AnimatePresence>
+        {ota.s === 'ready' && !otaHidden && !expanded && (
+          <motion.div
+            initial={{ y: -80, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: -80, opacity: 0 }}
+            transition={{ type: 'spring', damping: 28, stiffness: 320 }}
+            className="glass hairline fixed inset-x-3 z-[45] flex items-center gap-3 rounded-[20px] p-3 shadow-xl"
+            style={{ top: 'calc(var(--safe-top) + 8px)' }}
+          >
+            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent text-white">
+              <Sparkles size={18} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="text-[14px] font-semibold">อัปเดต {ota.version} พร้อมแล้ว</div>
+              <div className="truncate text-[12px] text-label-2">{ota.notes || 'จะใช้อัตโนมัติเมื่อเปิดแอปครั้งหน้า'}</div>
+            </div>
+            <button onClick={() => setOtaHidden(true)} className="px-2 text-[13px] font-medium text-label-2">
+              ทีหลัง
+            </button>
+            <button
+              onClick={() => {
+                tap('medium')
+                applyNow()
+              }}
+              className="rounded-full bg-label px-3.5 py-2 text-[13px] font-semibold text-bg"
+            >
+              อัปเดตเลย
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <Player />
+
+      <SearchOverlay open={searchOpen} onClose={() => setSearchOpen(false)} onPlay={(l) => onPlay(l)} />
+      <CardActions
+        linkId={actionId}
+        onClose={() => setActionId(undefined)}
+        onPlay={onPlay}
+        onEdit={(l) => setCepEdit({ open: true, link: l })}
+        onNewFilter={(id) => setFilterEdit({ open: true, seed: id })}
+      />
+      <FilterEditor
+        open={filterEdit.open}
+        filter={filters.find((f) => f.id === filterEdit.id)}
+        seedLinkId={filterEdit.seed}
+        onClose={() => setFilterEdit({ open: false })}
+        onSaved={(id) => setFilter(id)}
+      />
+      <AddCepSheet
+        open={cepEdit.open}
+        editing={cepEdit.link}
+        folderId={cepEdit.folderId}
+        onClose={() => setCepEdit({ open: false })}
+        onAdded={(target) => {
+          setTab(target)
+          setFilter('all')
+        }}
+      />
+      <FolderSheet
+        open={folderEdit.open}
+        folder={folders.find((f) => f.id === folderEdit.id)}
+        onClose={() => setFolderEdit({ open: false })}
+        onSaved={(id) => {
+          setTab(id ?? 'buzz')
+          setFilter('all')
+        }}
+      />
+      <SettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+    </div>
+  )
+}
+
+function EmptyState({ tab, filter, onAdd, onEditFilter }: { tab: Tab; filter: string; onAdd: () => void; onEditFilter: () => void }) {
+  const isCustom = !['all', 'partial', 'new', 'done'].includes(filter)
+  const text =
+    tab === 'cep' && filter === 'all'
+      ? { h: 'ยังไม่มีลิงก์ CEP', p: 'กด “เพิ่ม” เพื่อใส่ลิงก์พิเศษประจำเดือน ระบบจะจัดเป็นชุดให้เหมือน Buzz Pack' }
+      : tab !== 'buzz' && filter === 'all'
+        ? { h: 'โฟลเดอร์นี้ยังว่าง', p: 'กด “เพิ่ม” เพื่อใส่ลิงก์ หรือคัดลอกคลิปจาก Pack อื่นผ่านปุ่ม ••• บนการ์ด' }
+      : isCustom
+        ? { h: 'ตัวกรองนี้ยังว่าง', p: 'เพิ่มคลิปได้จากปุ่ม ••• บนการ์ด หรือแก้ไขตัวกรอง' }
+        : { h: 'ไม่มีคลิปในหมวดนี้', p: filter === 'partial' ? 'ยังไม่มีคลิปที่ฟังค้างไว้' : filter === 'done' ? 'ยังไม่มีคลิปที่ฟังจบ' : 'ฟังครบทุกคลิปแล้ว 🎉' }
+  return (
+    <div className="flex flex-col items-center px-10 py-16 text-center">
+      <div className="mb-4 grid h-16 w-16 place-items-center rounded-[22px] bg-fill">
+        {tab === 'cep' ? <CalendarDays size={28} className="text-label-2" /> : <FolderClosed size={28} className="text-label-2" />}
+      </div>
+      <div className="text-[19px] font-bold tracking-tight">{text.h}</div>
+      <div className="mt-1 text-[14px] leading-relaxed text-label-2">{text.p}</div>
+      {tab !== 'buzz' && filter === 'all' && (
+        <button onClick={onAdd} className="mt-5 rounded-full bg-accent px-5 py-2.5 text-[15px] font-semibold text-white">
+          เพิ่มลิงก์แรก
+        </button>
+      )}
+      {isCustom && (
+        <button onClick={onEditFilter} className="mt-5 rounded-full bg-fill px-5 py-2.5 text-[15px] font-semibold">
+          แก้ไขตัวกรอง
+        </button>
+      )}
+    </div>
+  )
+}

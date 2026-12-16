@@ -1,0 +1,31 @@
+name: Publish OTA update (free, GitHub Pages)
+# Bump "version" in package.json, commit, push to main → every installed app gets the patch.
+on:
+  workflow_dispatch:
+    inputs:
+      notes: { description: 'What changed (shown in the app)', required: false }
+  push:
+    branches: [main]
+    paths: ['src/**', 'public/**', 'index.html', 'package.json']
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency: { group: pages, cancel-in-progress: true }
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: '${{ steps.d.outputs.page_url }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm ci
+      - run: node scripts/release-ota.mjs "${{ inputs.notes || github.event.head_commit.message }}"
+        env:
+          OTA_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: ota }
+      - id: d
+        uses: actions/deploy-pages@v4
