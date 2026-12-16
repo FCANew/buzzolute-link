@@ -26,7 +26,7 @@ jobs:
           NOTES: ${{ inputs.notes || github.event.head_commit.message }}
           OTA_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
       - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v4
         with: { path: ota }
       - id: d
         uses: actions/deploy-pages@v4
