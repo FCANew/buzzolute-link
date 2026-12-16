@@ -17,7 +17,7 @@ export const WEB_VERSION = __WEB_VERSION__
 const URL_KEY = 'bzl:updateUrl'
 
 export function updateUrl() {
-  return localStorage.getItem(URL_KEY) || import.meta.env.VITE_UPDATE_URL || ''
+  return localStorage.getItem(URL_KEY) || import.meta.env.VITE_UPDATE_URL || 'https://fcanew.github.io/buzzolute-link/latest.json'
 }
 export function setUpdateUrl(u: string) {
   if (u.trim()) localStorage.setItem(URL_KEY, u.trim())
