@@ -10,8 +10,7 @@
  */
 import { useSyncExternalStore } from 'react'
 import { App } from '@capacitor/app'
-import { CapacitorUpdater } from '@capgo/capacitor-updater'
-import { isNative } from './native'
+import { BgAudio, isNative } from './native'
 
 export const WEB_VERSION = __WEB_VERSION__
 const URL_KEY = 'bzl:updateUrl'
@@ -53,9 +52,10 @@ function newer(a: string, b: string) {
   return false
 }
 
-/** Call as early as possible: confirms this bundle works (otherwise the updater rolls back). */
+/** Call as early as possible: confirms this bundle works (otherwise it is rolled back after 2 failed launches). */
+let failed = ''
 export function markReady() {
-  if (isNative) CapacitorUpdater.notifyAppReady().catch(() => {})
+  if (isNative) BgAudio.otaConfirm().then((r) => (failed = r.failed || '')).catch(() => {})
 }
 
 export async function checkUpdate(manual = false) {
@@ -70,9 +70,7 @@ export async function checkUpdate(manual = false) {
     const r = await fetch(`${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}`, { cache: 'no-store' })
     if (!r.ok) throw new Error(`HTTP ${r.status}`)
     const j = (await r.json()) as { version: string; url: string; notes?: string; minNative?: number }
-    const cur = await CapacitorUpdater.current().catch(() => null)
-    const running = cur && cur.bundle.version !== 'builtin' ? cur.bundle.version : WEB_VERSION
-    if (!newer(j.version, running)) {
+    if (!newer(j.version, WEB_VERSION) || j.version === failed) {
       set({ s: 'latest' })
       return
     }
@@ -81,15 +79,10 @@ export async function checkUpdate(manual = false) {
       set({ s: 'needApk', version: j.version, notes: j.notes })
       return
     }
-    // already downloaded earlier?
-    const list = await CapacitorUpdater.list().catch(() => ({ bundles: [] as { id: string; version: string; status: string }[] }))
-    let bundle = list.bundles.find((b) => b.version === j.version && b.status !== 'error')
-    if (!bundle) {
-      set({ s: 'downloading', version: j.version })
-      bundle = await CapacitorUpdater.download({ url: j.url, version: j.version })
-    }
-    await CapacitorUpdater.next({ id: bundle.id }) // applies automatically on next app start
-    set({ s: 'ready', version: j.version, id: bundle.id, notes: j.notes })
+    set({ s: 'downloading', version: j.version })
+    const { path } = await BgAudio.otaDownload({ url: j.url, version: j.version })
+    await BgAudio.otaStage({ path, version: j.version }) // used automatically from the next launch
+    set({ s: 'ready', version: j.version, id: path, notes: j.notes })
   } catch (e) {
     set(manual ? { s: 'error', msg: (e as Error).message } : { s: 'idle' })
   }
@@ -98,5 +91,5 @@ export async function checkUpdate(manual = false) {
 /** Switch to the downloaded bundle right now (reloads the UI). */
 export async function applyNow() {
   if (st.s !== 'ready') return
-  await CapacitorUpdater.set({ id: st.id })
+  await BgAudio.otaApply({ path: st.id })
 }

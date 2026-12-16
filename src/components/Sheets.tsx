@@ -683,6 +683,10 @@ function UpdateSection() {
   const ota = useOta()
   const [adv, setAdv] = useState(false)
   const [url, setUrl] = useState(updateUrl())
+  const [crash, setCrash] = useState('')
+  useEffect(() => {
+    if (isNative) BgAudio.lastCrash().then((r) => setCrash(r.text)).catch(() => {})
+  }, [])
   const status =
     ota.s === 'checking' ? 'กำลังตรวจ…'
     : ota.s === 'latest' ? 'เป็นเวอร์ชันล่าสุดแล้ว ✓'
@@ -701,6 +705,22 @@ function UpdateSection() {
           <span className="block text-[12px] text-label-2">เวอร์ชัน {WEB_VERSION}{status ? ` · ${status}` : ''}</span>
         </span>
       </Row>
+      {crash && (
+        <Row
+          onClick={async () => {
+            await Clipboard.write({ string: crash })
+            await BgAudio.lastCrash({ clear: true })
+            setCrash('')
+            tap('light')
+          }}
+        >
+          <ClipboardPaste size={20} className="text-red-500" />
+          <span className="flex-1">
+            คัดลอกรายงานแอปปิดตัวเอง
+            <span className="block text-[12px] text-label-2">ส่งให้คนดูแลแอปเพื่อแก้ไข</span>
+          </span>
+        </Row>
+      )}
       <Row onClick={() => setAdv((a) => !a)}>
         <Settings2Icon />
         <span className="flex-1 text-[14px] text-label-2">ตั้งค่าขั้นสูง: แหล่งอัปเดต</span>

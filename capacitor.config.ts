@@ -16,7 +16,6 @@ const config: CapacitorConfig = {
     CapacitorHttp: { enabled: true },
     SystemBars: { insetsHandling: 'css', style: 'DEFAULT' },
     // Free self-hosted over-the-air updates: the app itself decides when to download (see src/lib/ota.ts).
-    CapacitorUpdater: { autoUpdate: false, statsUrl: '', appReadyTimeout: 15000 },
   },
 }
 

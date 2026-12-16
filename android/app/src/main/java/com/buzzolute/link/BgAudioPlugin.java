@@ -42,6 +42,64 @@ public class BgAudioPlugin extends Plugin {
         notifyListeners("action", o, true);
     }
 
+    // ---- OTA (patch updates) ----
+    @PluginMethod
+    public void otaDownload(PluginCall call) {
+        String url = call.getString("url");
+        String version = call.getString("version");
+        if (url == null || version == null) {
+            call.reject("url/version required");
+            return;
+        }
+        new Thread(() -> {
+            try {
+                String path = Ota.download(getContext(), url, version);
+                JSObject r = new JSObject();
+                r.put("path", path);
+                call.resolve(r);
+            } catch (Exception e) {
+                call.reject(e.getMessage() == null ? e.toString() : e.getMessage());
+            }
+        }).start();
+    }
+
+    @PluginMethod
+    public void otaStage(PluginCall call) {
+        Ota.stage(getContext(), call.getString("path", ""), call.getString("version", ""));
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void otaApply(PluginCall call) {
+        String path = call.getString("path", "");
+        call.resolve();
+        getActivity().runOnUiThread(() -> getBridge().setServerBasePath(path));
+    }
+
+    @PluginMethod
+    public void otaConfirm(PluginCall call) {
+        Ota.confirm(getContext());
+        JSObject r = new JSObject();
+        r.put("failed", Ota.failedVersion(getContext()));
+        r.put("build", BuildConfig.VERSION_CODE);
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void lastCrash(PluginCall call) {
+        java.io.File f = new java.io.File(getContext().getFilesDir(), "last_crash.txt");
+        JSObject r = new JSObject();
+        String text = "";
+        if (f.exists()) {
+            try {
+                text = new String(java.nio.file.Files.readAllBytes(f.toPath()), "UTF-8");
+            } catch (Exception ignored) {}
+            if (Boolean.TRUE.equals(call.getBoolean("clear", false))) f.delete();
+        }
+        r.put("text", text);
+        call.resolve(r);
+    }
+
     @PluginMethod
     public void widget(PluginCall call) {
         WidgetUpdater.save(

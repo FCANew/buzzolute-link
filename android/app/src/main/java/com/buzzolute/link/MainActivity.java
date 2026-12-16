@@ -13,6 +13,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        Ota.bootCheck(this);
         registerPlugin(BgAudioPlugin.class);
         super.onCreate(savedInstanceState);
 

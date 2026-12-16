@@ -8,6 +8,11 @@ type BgAudioPlugin = {
   start(o: { title: string; artist: string; artwork?: string; playing: boolean; position: number; duration: number; rate: number }): Promise<void>
   update(o: { playing: boolean; position: number; duration: number; rate: number }): Promise<void>
   stop(): Promise<void>
+  otaDownload(o: { url: string; version: string }): Promise<{ path: string }>
+  otaStage(o: { path: string; version: string }): Promise<void>
+  otaApply(o: { path: string }): Promise<void>
+  otaConfirm(): Promise<{ failed: string; build: number }>
+  lastCrash(o?: { clear?: boolean }): Promise<{ text: string }>
   widget(o: {
     id: string; title: string; subtitle: string; pack: string; next: string; artwork: string
     playing: boolean; position: number; duration: number
