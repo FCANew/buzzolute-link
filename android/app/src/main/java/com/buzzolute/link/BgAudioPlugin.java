@@ -118,6 +118,18 @@ public class BgAudioPlugin extends Plugin {
         f.delete();
     }
 
+    /** Last position the playback service saw (survives the app being swiped away). */
+    @PluginMethod
+    public void lastPosition(PluginCall call) {
+        android.content.SharedPreferences p = getContext().getSharedPreferences("bzl_last", Context.MODE_PRIVATE);
+        JSObject r = new JSObject();
+        r.put("id", p.getString("id", ""));
+        r.put("t", p.getLong("t", 0) / 1000.0);
+        r.put("d", p.getLong("d", 0) / 1000.0);
+        r.put("at", p.getLong("at", 0));
+        call.resolve(r);
+    }
+
     @PluginMethod
     public void lastCrash(PluginCall call) {
         java.io.File f = new java.io.File(getContext().getFilesDir(), "last_crash.txt");
@@ -177,6 +189,8 @@ public class BgAudioPlugin extends Plugin {
         i.putExtra("position", (long) (call.getDouble("position", 0.0) * 1000));
         i.putExtra("duration", (long) (call.getDouble("duration", 0.0) * 1000));
         i.putExtra("rate", call.getFloat("rate", 1f));
+        String id = call.getString("id");
+        if (id != null) i.putExtra("id", id);
         return i;
     }
 

@@ -41,6 +41,8 @@ let tick: number | undefined
 let lastSave = 0
 let lastNative = 0
 let nativeStarted = false
+/** resume point not yet confirmed by the player – nothing is saved until it is */
+let pendingStart: number | null = null
 
 export function attachHost(el: HTMLElement) {
   host = el
@@ -89,6 +91,7 @@ function ensurePlayer(): Promise<YTPlayer> {
 }
 
 function onError(code: number) {
+  pendingStart = null
   const msg =
     code === 101 || code === 150 || code === 152
       ? 'เจ้าของคลิปไม่อนุญาตให้เล่นนอก YouTube'
@@ -103,6 +106,13 @@ function onError(code: number) {
 
 function onState(s: number) {
   if (s === YTState.PLAYING) {
+    if (pendingStart !== null && yt) {
+      const want = pendingStart
+      const at = yt.getCurrentTime() || 0
+      if (want > 5 && at < want - 5) yt.seekTo(want, true) // YouTube ignored startSeconds
+      pendingStart = null
+      lis = null
+    }
     set({ playing: true, buffering: false, error: undefined })
     applyRate()
     startTick()
@@ -165,7 +175,7 @@ function commitListen() {
 function startTick() {
   stopTick()
   tick = window.setInterval(() => {
-    if (!yt || stale()) return
+    if (!yt || stale() || pendingStart !== null) return
     const t = yt.getCurrentTime() || 0
     const d = yt.getDuration() || ps.d
     set({ t, d })
@@ -184,7 +194,7 @@ function stopTick() {
 }
 
 function persistNow() {
-  if (!ps.id || !yt || stale()) return
+  if (!ps.id || !yt || stale() || pendingStart !== null) return
   lastSave = Date.now()
   const t = yt.getCurrentTime() || ps.t
   const d = yt.getDuration() || ps.d
@@ -240,7 +250,7 @@ function syncNative(force = false) {
   if (!force && !ps.playing) return
   lastNative = Date.now()
   const rate = getState().rate
-  const payload = { playing: ps.playing || ps.buffering, position: ps.t, duration: ps.d, rate }
+  const payload = { id: ps.id, playing: ps.playing || ps.buffering, position: ps.t, duration: ps.d, rate }
   if (!nativeStarted) {
     const f = findLink(ps.id)
     if (!f) return
@@ -289,7 +299,10 @@ export async function play(id: string, opts: { expand?: boolean; fromStart?: boo
   try {
     const p = await ensurePlayer()
     if (same && !opts.fromStart) p.playVideo()
-    else p.loadVideoById({ videoId: f.link.videoId, startSeconds: start })
+    else {
+      pendingStart = start
+      p.loadVideoById({ videoId: f.link.videoId, startSeconds: start })
+    }
   } catch {
     /* error state set in ensurePlayer */
   }

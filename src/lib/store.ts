@@ -50,6 +50,8 @@ export type State = {
   history: Session[]
   /** wall-clock ms of the last write – lets the newest of localStorage / native backup win */
   savedAt?: number
+  /** last time progress was reset – older native positions are ignored */
+  resetAt?: number
 }
 
 export const BUZZ: Collection[] = (buzzPacksRaw as Omit<Collection, 'kind'>[]).map((p) => ({
@@ -93,16 +95,34 @@ function persist() {
   } catch {
     /* ignore */
   }
-  // Native backup. Android WebView commits localStorage lazily, so a killed app can lose
-  // the last minutes there – SharedPreferences is written right away and wins if newer.
-  window.clearTimeout(saveTimer)
-  saveTimer = window.setTimeout(() => flushNative(json), 1500)
+  // Native backup. Android WebView commits localStorage lazily (and rate-limits it), so a
+  // killed app can lose the last minutes there – SharedPreferences wins on launch if newer.
+  // Throttled, never debounced: in the background JS timers are throttled hard, and a
+  // debounce that keeps getting reset would never fire.
+  const now = Date.now()
+  if (document.hidden || now - lastFlush > 2000) flushNative(json)
+  else if (!saveTimer) saveTimer = window.setTimeout(() => flushNative(), 2000 - (now - lastFlush))
 }
 
+let lastFlush = 0
 /** Write the native backup now (called when the app goes to the background). */
 export function flushNative(json = JSON.stringify(state)) {
   window.clearTimeout(saveTimer)
+  saveTimer = undefined
+  lastFlush = Date.now()
   Preferences.set({ key: KEY, value: json }).catch(() => {})
+}
+
+/** Apply the position the native playback service saved (e.g. when the app was swiped away). */
+export function applyNativePosition(r: { id: string; t: number; d: number; at: number }) {
+  if (!r.id || r.t <= 1 || !findLink(r.id) || r.at <= (state.resetAt ?? 0)) return
+  const prev = state.progress[r.id]
+  if (prev && (prev.at >= r.at - 1000 || prev.done)) return
+  const done = r.d > 0 && r.t / r.d >= 0.95
+  setState((s) => ({
+    progress: { ...s.progress, [r.id]: { t: done ? 0 : r.t, d: r.d || prev?.d || 0, done, at: r.at } },
+    lastId: r.id,
+  }))
 }
 
 /** On launch: take whichever copy (WebView storage or native backup) is newer. */
@@ -242,7 +262,7 @@ export function saveProgress(id: string, t: number, d: number, done?: boolean) {
 export function setDone(id: string, done: boolean) {
   setState((s) => {
     const prev = s.progress[id]
-    return { progress: { ...s.progress, [id]: { t: 0, d: prev?.d ?? 0, done, at: Date.now() } } }
+    return { progress: { ...s.progress, [id]: { t: 0, d: prev?.d ?? 0, done, at: Date.now() } }, resetAt: Date.now() }
   })
 }
 
@@ -254,7 +274,7 @@ export function resetCollections(cols: Collection[]) {
   setState((s) => {
     const next: Record<string, Progress> = {}
     for (const [k, v] of Object.entries(s.progress)) if (!ids.has(k)) next[k] = v
-    return { progress: next }
+    return { progress: next, resetAt: Date.now() }
   })
   return () => setState(() => ({ progress: before, lastId: lastBefore }))
 }
@@ -302,7 +322,7 @@ export function resetProgress(id: string) {
   setState((s) => {
     const next = { ...s.progress }
     delete next[id]
-    return { progress: next }
+    return { progress: next, resetAt: Date.now() }
   })
 }
 

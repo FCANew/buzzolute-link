@@ -62,6 +62,8 @@ public class PlaybackService extends Service {
     private long position = 0;
     private long duration = 0;
     private float rate = 1f;
+    private String linkId = null;
+    private long posAt = 0; // elapsedRealtime when `position` was reported
     private boolean inForeground = false;
 
     static boolean isRunning() {
@@ -170,7 +172,16 @@ public class PlaybackService extends Service {
     }
 
     private void readState(Intent i) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (!i.hasExtra("position") && playing && posAt > 0) {
+            // play/pause from the notification: freeze the extrapolated position
+            position += (long) (Math.min(now - posAt, 15 * 60 * 1000L) * rate);
+            posAt = now;
+        }
         playing = i.getBooleanExtra("playing", playing);
+        if (i.hasExtra("position")) posAt = now;
+        String id = i.getStringExtra("id");
+        if (id != null && !id.isEmpty()) linkId = id;
         position = i.getLongExtra("position", position);
         duration = i.getLongExtra("duration", duration);
         rate = i.getFloatExtra("rate", rate);
@@ -181,6 +192,29 @@ public class PlaybackService extends Service {
             if (wakeLock.isHeld()) wakeLock.release();
             if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
         }
+        saveLast(false);
+    }
+
+    /**
+     * Remember the exact position natively. JS timers are throttled while the app is in the
+     * background, so when the app is swiped away we extrapolate from the last report.
+     */
+    private void saveLast(boolean sync) {
+        if (linkId == null) return;
+        long pos = position;
+        if (playing && posAt > 0) {
+            long dt = android.os.SystemClock.elapsedRealtime() - posAt;
+            pos += (long) (Math.min(dt, 15 * 60 * 1000L) * rate);
+        }
+        if (duration > 0) pos = Math.min(pos, duration);
+        android.content.SharedPreferences.Editor e = getSharedPreferences("bzl_last", Context.MODE_PRIVATE)
+            .edit()
+            .putString("id", linkId)
+            .putLong("t", pos)
+            .putLong("d", duration)
+            .putLong("at", System.currentTimeMillis());
+        if (sync) e.commit();
+        else e.apply();
     }
 
     private void refresh() {
@@ -281,7 +315,8 @@ public class PlaybackService extends Service {
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
-        // App swiped away from recents: stop playback completely.
+        // App swiped away from recents: save where we are, then stop playback completely.
+        saveLast(true);
         BgAudioPlugin.emit("pause", null);
         stopSelf();
         super.onTaskRemoved(rootIntent);
@@ -289,6 +324,7 @@ public class PlaybackService extends Service {
 
     @Override
     public void onDestroy() {
+        saveLast(true);
         running = false;
         inForeground = false;
         WidgetUpdater.setPlaying(this, false);

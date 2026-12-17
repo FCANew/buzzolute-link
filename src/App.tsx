@@ -3,10 +3,10 @@ import { AnimatePresence, motion } from 'motion/react'
 import { CalendarDays, FolderClosed, FolderPlus, History, Pencil, Plus, RotateCcw, Search, Settings2, Sparkles } from 'lucide-react'
 import { App as CapApp } from '@capacitor/app'
 import {
-  BUZZ, currentCollection, hydrateFromNative, monthKey, nextUpIn, resetCollections, statusOf, useStore, type Collection, type Link,
+  BUZZ, applyNativePosition, currentCollection, hydrateFromNative, monthKey, nextUpIn, resetCollections, statusOf, useStore, type Collection, type Link,
 } from './lib/store'
 import { initNativeBridge, play, usePlayer } from './lib/player'
-import { isNative, popBack, tap } from './lib/native'
+import { BgAudio, isNative, popBack, tap } from './lib/native'
 import { applyNow, checkUpdate, useOta } from './lib/ota'
 import { HeroCard } from './components/HeroCard'
 import { HistorySheet } from './components/HistorySheet'
@@ -44,7 +44,10 @@ export default function App() {
 
   /* ---------- native wiring ---------- */
   useEffect(() => {
-    hydrateFromNative()
+    // newest copy of the data wins, then the exact spot the playback service saw last
+    hydrateFromNative().then(() => {
+      if (isNative) BgAudio.lastPosition().then(applyNativePosition).catch(() => {})
+    })
     initNativeBridge()
     if (!isNative) return
     const h = CapApp.addListener('backButton', () => {

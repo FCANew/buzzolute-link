@@ -618,7 +618,7 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
         action="รีเซ็ตทั้งหมด"
         onConfirm={() => {
           const before = getState()
-          setState(() => ({ progress: {}, lastId: undefined }))
+          setState(() => ({ progress: {}, lastId: undefined, resetAt: Date.now() }))
           toast('รีเซ็ตแล้ว', () => setState(() => ({ progress: before.progress, lastId: before.lastId })))
         }}
       />
