@@ -2,7 +2,7 @@ import { hideImg } from '../lib/format'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'motion/react'
 import {
-  Check, CheckCircle2, FolderPlus, FolderClosed, Plus, ClipboardPaste, Download, ExternalLink, Pencil, Play, RotateCcw, Search, Tag, Trash2, Upload, Battery, Eraser, Wrench, ChevronRight,
+  Check, CheckCircle2, FolderPlus, FolderClosed, Plus, ClipboardPaste, Download, ExternalLink, Pencil, Play, RotateCcw, Search, Tag, Trash2, Upload, Battery, Eraser, Wrench, ChevronRight, Copy, Link2,
 } from 'lucide-react'
 import { Clipboard } from '@capacitor/clipboard'
 import {
@@ -17,6 +17,7 @@ import { COLORS, Row, Section, Toggle } from './ui/Primitives'
 import { Sheet } from './ui/Sheet'
 import { ConfirmSheet, toast } from './ui/Motion'
 import { clearLog, getLog } from '../lib/diag'
+import { copyText as copyClip, formatLink, formatPack } from '../lib/share'
 
 async function readClipboard() {
   try {
@@ -77,6 +78,33 @@ export function CardActions({ linkId, onClose, onPlay, onEdit, onNewFilter }: {
             )}
             <Row onClick={() => openExternal(l.url)}>
               <ExternalLink size={20} /> เปิดใน YouTube
+            </Row>
+          </Section>
+
+          <Section title="คัดลอกลิงก์">
+            <Row
+              onClick={async () => {
+                await copyOrFail(formatLink(l), 'คัดลอกชื่อคลิปและลิงก์แล้ว')
+                onClose()
+              }}
+            >
+              <Link2 size={20} />
+              <span className="min-w-0 flex-1">
+                คัดลอกลิงก์คลิปนี้
+                <span className="block truncate text-[13px] text-label-2">ชื่อคลิป + ลิงก์</span>
+              </span>
+            </Row>
+            <Row
+              onClick={async () => {
+                await copyOrFail(formatPack(found.collection), `คัดลอก ${found.collection.links.length} ลิงก์ของ ${found.collection.name} แล้ว`)
+                onClose()
+              }}
+            >
+              <Copy size={20} />
+              <span className="min-w-0 flex-1">
+                คัดลอกทั้ง {found.collection.name}
+                <span className="block truncate text-[13px] text-label-2">หัวข้อ Pack + {found.collection.links.length} คลิป พร้อมลิงก์</span>
+              </span>
             </Row>
           </Section>
 
@@ -666,8 +694,18 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
 }
 
 async function copyText(text: string) {
-  if (isNative) await Clipboard.write({ string: text })
-  else await navigator.clipboard.writeText(text).catch(() => undefined)
+  await copyClip(text).catch(() => undefined)
+}
+
+/** Copy and confirm with a toast (or say it failed). */
+export async function copyOrFail(text: string, ok: string) {
+  try {
+    await copyClip(text)
+    tap('medium')
+    toast(ok)
+  } catch {
+    toast('คัดลอกไม่สำเร็จ ลองอีกครั้ง')
+  }
 }
 
 /* ================================================================== */

@@ -1,6 +1,6 @@
 import { hideImg } from '../lib/format'
 import { useEffect, useRef, useState } from 'react'
-import { AnimatePresence, animate, motion, useDragControls, useMotionValue } from 'motion/react'
+import { AnimatePresence, animate, motion, useDragControls, useMotionValue, useTransform } from 'motion/react'
 import {
   ChevronDown, ExternalLink, Maximize2, Minimize2, Moon, Pause, Play, Repeat, RotateCcw, RotateCw, SkipBack, SkipForward, X,
 } from 'lucide-react'
@@ -139,15 +139,20 @@ export function Player() {
   const hr = useMotionValue(20)
   const geo = useRef({ fullRect, miniRect, h: vp.h })
   geo.current = { fullRect, miniRect, h: vp.h }
+  const hz = useTransform(sheetY, (v) => (v < geo.current.h - 1 ? 62 : 42))
   useEffect(() => {
     const apply = (v: number) => {
-      const { fullRect: f, miniRect: m, h } = geo.current
-      const p = 1 - Math.min(1, Math.max(0, v / h)) // 1 = expanded
+      const { fullRect: f, miniRect: m } = geo.current
+      // The video is glued to its slot in the sheet: it moves 1:1 with the sheet and only
+      // shrinks/slides sideways on the way, so it lands on the mini player exactly when the
+      // slot reaches it. (A separate path made it lag behind the sheet.)
+      const span = Math.max(1, m.top - f.top)
+      const q = Math.min(1, Math.max(0, v / span)) // 0 = in the sheet, 1 = in the mini player
       const s0 = m.width / f.width
-      hx.set((m.left - f.left) * (1 - p))
-      hy.set((m.top - f.top) * (1 - p))
-      hs.set(s0 + (1 - s0) * p)
-      hr.set((12 / s0) * (1 - p) + 20 * p)
+      hx.set((m.left - f.left) * q)
+      hy.set(Math.min(v, span))
+      hs.set(1 + (s0 - 1) * q)
+      hr.set(20 * (1 - q) + (12 / s0) * q)
     }
     apply(sheetY.get())
     return sheetY.on('change', apply)
@@ -165,7 +170,7 @@ export function Player() {
         style={
           fs
             ? { left: fsRect.left, top: fsRect.top, width: fsRect.width, height: fsRect.height, x: 0, y: 0, scale: 1, rotate: fsRect.rotate, borderRadius: 0, transformOrigin: '50% 50%', zIndex: 71, opacity: visible ? 1 : 0 }
-            : { left: fullRect.left, top: fullRect.top, width: fullRect.width, height: fullRect.height, x: hx, y: hy, scale: hs, rotate: 0, borderRadius: hr, transformOrigin: '0 0', zIndex: expanded ? 62 : 42, opacity: visible ? 1 : 0 }
+            : { left: fullRect.left, top: fullRect.top, width: fullRect.width, height: fullRect.height, x: hx, y: hy, scale: hs, rotate: 0, borderRadius: hr, transformOrigin: '0 0', zIndex: hz, opacity: visible ? 1 : 0 }
         }
       >
         <div ref={mountRef} className="absolute inset-0 [&_iframe]:h-full [&_iframe]:w-full" />

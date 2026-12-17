@@ -1,11 +1,13 @@
 import { hideImg } from '../lib/format'
 import { memo, useLayoutEffect, useRef, useState } from 'react'
 import { motion } from 'motion/react'
-import { Check, ChevronDown, MoreHorizontal, Play, RotateCcw, Sparkles, TriangleAlert } from 'lucide-react'
+import { Check, ChevronDown, Copy, MoreHorizontal, Play, RotateCcw, Sparkles, TriangleAlert } from 'lucide-react'
 import { resumeAt, statusOf, type Collection, type Link, type Progress } from '../lib/store'
 import { fmtDur, fmtLeft, fmtTime, thumb } from '../lib/format'
 import { Equalizer } from './ui/Primitives'
 import { tap } from '../lib/native'
+import { formatPack } from '../lib/share'
+import { copyOrFail } from './Sheets'
 
 export const CARD_W = 'min(64vw, 270px)'
 
@@ -185,15 +187,11 @@ export function PackRow({
   return (
     <section data-row={collection.id} className="relative py-3">
       <div>
-        <button
-          className="mb-1 flex w-full items-center gap-3 px-5 text-left"
-          aria-expanded={open}
-          onClick={() => {
+        <div className="mb-1 flex items-center gap-1 pl-5 pr-3">
+          <button className="min-w-0 flex-1 text-left" aria-expanded={open} onClick={() => {
             tap()
             setOpen((o) => !o)
-          }}
-        >
-          <div className="min-w-0 flex-1">
+          }}>
             <div className="flex items-center gap-2">
               <h2 className={`truncate text-[21px] font-bold tracking-tight ${finished && !open ? 'text-label-2' : ''}`}>{label ?? collection.name}</h2>
               {listening && <span className="shrink-0 rounded-full bg-accent/12 px-2 py-0.5 text-[12px] font-bold text-accent-ink">กำลังฟัง</span>}
@@ -210,9 +208,26 @@ export function PackRow({
                 </>
               )}
             </div>
-          </div>
-          <ChevronDown size={20} className={`shrink-0 text-label-2 transition-transform duration-300 ${open ? '' : '-rotate-90'}`} />
-        </button>
+          </button>
+          <button
+            aria-label={`คัดลอกลิงก์ทั้ง ${collection.name}`}
+            onClick={() => copyOrFail(formatPack(collection), `คัดลอก ${total} ลิงก์ของ ${collection.name} แล้ว`)}
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-label-2 active:bg-fill"
+          >
+            <Copy size={18} />
+          </button>
+          <button
+            aria-label={open ? `พับ ${collection.name}` : `แสดง ${collection.name}`}
+            aria-expanded={open}
+            onClick={() => {
+            tap()
+            setOpen((o) => !o)
+          }}
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-label-2 active:bg-fill"
+          >
+            <ChevronDown size={20} className={`transition-transform duration-300 ${open ? '' : '-rotate-90'}`} />
+          </button>
+        </div>
         {open && (
           <div
             ref={scroller}
