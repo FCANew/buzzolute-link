@@ -8,7 +8,8 @@ type BgAudioPlugin = {
   start(o: { id?: string; title: string; artist: string; artwork?: string; playing: boolean; position: number; duration: number; rate: number }): Promise<void>
   update(o: { id?: string; playing: boolean; position: number; duration: number; rate: number }): Promise<void>
   stop(): Promise<void>
-  otaDownload(o: { url: string; version: string }): Promise<{ path: string }>
+  otaDownload(o: { url: string; version: string; sig?: string }): Promise<{ path: string }>
+  shareFile(o: { name: string; text: string }): Promise<void>
   otaStage(o: { path: string; version: string }): Promise<void>
   otaApply(o: { path: string }): Promise<void>
   otaConfirm(): Promise<{ failed: string; build: number }>

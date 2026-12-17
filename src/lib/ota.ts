@@ -11,16 +11,13 @@
 import { useSyncExternalStore } from 'react'
 import { App } from '@capacitor/app'
 import { BgAudio, isNative } from './native'
+import { log, logErr } from './diag'
 
 export const WEB_VERSION = __WEB_VERSION__
-const URL_KEY = 'bzl:updateUrl'
-
+/** Fixed update source – no longer user-editable (an edited URL could point the app at foreign code). */
 export function updateUrl() {
-  return localStorage.getItem(URL_KEY) || import.meta.env.VITE_UPDATE_URL || 'https://fcanew.github.io/buzzolute-link/latest.json'
-}
-export function setUpdateUrl(u: string) {
-  if (u.trim()) localStorage.setItem(URL_KEY, u.trim())
-  else localStorage.removeItem(URL_KEY)
+  localStorage.removeItem('bzl:updateUrl') // drop overrides saved by older versions
+  return import.meta.env.VITE_UPDATE_URL || 'https://fcanew.github.io/buzzolute-link/latest.json'
 }
 
 export type OtaState =
@@ -55,7 +52,7 @@ function newer(a: string, b: string) {
 /** Call as early as possible: confirms this bundle works (otherwise it is rolled back after 2 failed launches). */
 let failed = ''
 export function markReady() {
-  if (isNative) BgAudio.otaConfirm().then((r) => (failed = r.failed || '')).catch(() => {})
+  if (isNative) BgAudio.otaConfirm().then((r) => (failed = r.failed || '')).catch(logErr('update confirm'))
 }
 
 export async function checkUpdate(manual = false) {
@@ -69,7 +66,7 @@ export async function checkUpdate(manual = false) {
   try {
     const r = await fetch(`${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}`, { cache: 'no-store' })
     if (!r.ok) throw new Error(`HTTP ${r.status}`)
-    const j = (await r.json()) as { version: string; url: string; notes?: string; minNative?: number }
+    const j = (await r.json()) as { version: string; url: string; sig?: string; notes?: string; minNative?: number }
     if (!newer(j.version, WEB_VERSION) || j.version === failed) {
       set({ s: 'latest' })
       return
@@ -80,10 +77,11 @@ export async function checkUpdate(manual = false) {
       return
     }
     set({ s: 'downloading', version: j.version })
-    const { path } = await BgAudio.otaDownload({ url: j.url, version: j.version })
+    const { path } = await BgAudio.otaDownload({ url: j.url, version: j.version, sig: j.sig ?? '' })
     await BgAudio.otaStage({ path, version: j.version }) // used automatically from the next launch
     set({ s: 'ready', version: j.version, id: path, notes: j.notes })
   } catch (e) {
+    log(`update check failed: ${(e as Error).message}`)
     set(manual ? { s: 'error', msg: (e as Error).message } : { s: 'idle' })
   }
 }

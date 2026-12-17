@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AnimatePresence, motion } from 'motion/react'
-import { CalendarDays, FolderClosed, FolderPlus, History, Pencil, Plus, RotateCcw, Search, Settings2, Sparkles } from 'lucide-react'
+import { AnimatePresence, MotionConfig, motion } from 'motion/react'
+import { Check, CalendarDays, FolderClosed, FolderPlus, History, ListTree, Pencil, Plus, RotateCcw, Search, Settings2, Sparkles } from 'lucide-react'
 import { App as CapApp } from '@capacitor/app'
 import {
-  BUZZ, applyNativePosition, currentCollection, monthKey, nextUpIn, resetCollections, statusOf, useStore, type Collection, type Link,
+  BUZZ, applyNativePosition, currentCollection, nextUpIn, resetCollections, statusOf, useStore, type Collection, type Link,
 } from './lib/store'
 import { initNativeBridge, play, usePlayer } from './lib/player'
 import { BgAudio, isNative, popBack, tap } from './lib/native'
@@ -18,6 +18,7 @@ import { SearchOverlay } from './components/SearchOverlay'
 import { AddCepSheet, CardActions, FilterEditor, FolderSheet, SettingsSheet } from './components/Sheets'
 import { FolderTabs } from './components/ui/FolderTabs'
 import { IconButton } from './components/ui/Primitives'
+import { Sheet } from './components/ui/Sheet'
 
 /** 'buzz' | 'cep' | a custom folder id */
 type Tab = string
@@ -37,6 +38,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [resetOpen, setResetOpen] = useState(false)
+  const [jumpOpen, setJumpOpen] = useState(false)
   const [actionId, setActionId] = useState<string>()
   const [filterEdit, setFilterEdit] = useState<{ open: boolean; id?: string; seed?: string }>({ open: false })
   const [cepEdit, setCepEdit] = useState<{ open: boolean; link?: Link; folderId?: string }>({ open: false })
@@ -95,9 +97,8 @@ export default function App() {
   }, [collections, filter, customFilter, progress])
 
   const fallback = nextUpIn(current ?? BUZZ[0], progress) ?? BUZZ[0].links[0]
-  const totalBuzz = BUZZ.reduce((a, c) => a + c.links.length, 0)
-  const doneBuzz = BUZZ.reduce((a, c) => a + c.links.filter((l) => progress[l.id]?.done).length, 0)
-  const cepThisMonth = cep.find((c) => c.id === `cep-${monthKey()}`)
+  // the pack holding the clip that is playing (or was listened to last)
+  const listeningId = playingId ?? (lastId && progress[lastId] && (progress[lastId].t > 3 || progress[lastId].done) ? lastId : undefined)
   const tabName = tab === 'buzz' ? 'Buzz Pack' : tab === 'cep' ? 'CEP' : (folder?.name ?? '')
 
   // center the current pack when the tab changes (and on first load)
@@ -105,8 +106,10 @@ export default function App() {
     const el = scroller.current
     const row = id ? el?.querySelector<HTMLElement>(`[data-row="${id}"]`) : null
     if (!el || !row) return
-    const bars = el.querySelector<HTMLElement>('[data-sticky]')?.offsetHeight ?? 0
-    const top = row.offsetTop - bars - 8
+    // stop just under the folder tabs + chips, which stay stuck at the top while scrolling
+    const sticky = el.querySelector<HTMLElement>('[data-sticky]')
+    const bars = sticky ? parseFloat(getComputedStyle(sticky).top) + sticky.offsetHeight : 0
+    const top = row.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - bars - 4
     el.scrollTo({ top, behavior: smooth ? 'smooth' : 'instant' })
   }, [])
   const didInit = useRef<Tab | null>(null)
@@ -130,6 +133,7 @@ export default function App() {
   ]
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="relative h-full overflow-hidden">
       <div
         ref={scroller}
@@ -166,8 +170,8 @@ export default function App() {
             <div className="px-4">
             <FolderTabs<Tab>
               tabs={[
-                { id: 'buzz', label: 'Buzz Pack', icon: <FolderClosed size={18} />, badge: `${doneBuzz}/${totalBuzz}` },
-                { id: 'cep', label: 'CEP', icon: <CalendarDays size={18} />, badge: cepThisMonth ? String(cepThisMonth.links.length) : undefined },
+                { id: 'buzz', label: 'Buzz Pack', icon: <FolderClosed size={18} /> },
+                { id: 'cep', label: 'CEP', icon: <CalendarDays size={18} /> },
                 ...folders.map((f) => ({
                   id: f.id,
                   label: f.name,
@@ -195,13 +199,15 @@ export default function App() {
             />
             </div>
             {/* filter chips sit on the open folder's panel */}
-            <div className="no-scrollbar flex gap-2 overflow-x-auto rounded-t-[26px] bg-card px-4 pb-2 pt-4">
+            <div className="flex items-center rounded-t-[26px] bg-card pb-2 pt-4">
+            <div className="no-scrollbar flex min-w-0 flex-1 gap-2 overflow-x-auto pl-4 pr-2 [mask-image:linear-gradient(to_right,black_calc(100%-24px),transparent)]">
               {chips.map((c) => {
                 const active = filter === c.id
                 const custom = !!c.color
                 return (
                   <motion.button
                     key={c.id}
+                    aria-pressed={active}
                     whileTap={{ scale: 0.94 }}
                     onClick={() => {
                       tap()
@@ -224,12 +230,18 @@ export default function App() {
                   </motion.button>
                 )
               })}
+              <div aria-hidden className="w-3 shrink-0" />
+            </div>
               <motion.button
-                whileTap={{ scale: 0.94 }}
-                onClick={() => setFilterEdit({ open: true })}
-                className="flex h-9 shrink-0 items-center gap-1 rounded-full border border-dashed border-label-3 px-3.5 text-[14px] font-semibold text-label-2"
+                whileTap={{ scale: 0.9 }}
+                aria-label="สร้างตัวกรอง"
+                onClick={() => {
+                  tap()
+                  setFilterEdit({ open: true })
+                }}
+                className="mr-4 grid h-9 w-9 shrink-0 place-items-center rounded-full border border-dashed border-label-2 text-label-2"
               >
-                <Plus size={15} /> ตัวกรอง
+                <Plus size={17} />
               </motion.button>
             </div>
           </div>
@@ -283,7 +295,7 @@ export default function App() {
               </div>
             )}
 
-            <FolderSummary collections={collections} progress={progress} onReset={() => setResetOpen(true)} />
+            <FolderSummary collections={collections} progress={progress} onReset={() => setResetOpen(true)} onJump={rows.length > 3 ? () => setJumpOpen(true) : undefined} />
 
             <AnimatePresence mode="popLayout" initial={false}>
               <motion.div
@@ -302,6 +314,7 @@ export default function App() {
                     progress={progress}
                     playingId={playingId}
                     isCurrent={c === current && filter === 'all'}
+                    listening={!!listeningId && c.links.some((l) => l.id === listeningId)}
                     onPlay={onPlay}
                     onMore={onMore}
                   />
@@ -368,8 +381,35 @@ export default function App() {
           toast(`รีเซ็ต ${tabName} แล้ว`, undo)
         }}
       />
+      <Sheet open={jumpOpen} onClose={() => setJumpOpen(false)} title={`ไปที่ Pack · ${tabName}`}>
+        <div className="mt-1 overflow-hidden rounded-2xl bg-fill/60">
+          {rows.map(({ c }) => {
+            const done = c.links.filter((l) => progress[l.id]?.done).length
+            const all = done === c.links.length
+            return (
+              <button
+                key={c.id}
+                onClick={() => {
+                  tap()
+                  setJumpOpen(false)
+                  setTimeout(() => scrollToRow(c.id, true), 250)
+                }}
+                className="flex min-h-[52px] w-full items-center gap-3 border-b border-sep px-4 py-2.5 text-left last:border-0 active:bg-fill"
+              >
+                <span className="min-w-0 flex-1 truncate text-[16px] font-semibold">{c.name}</span>
+                {c === current && <span className="rounded-full bg-accent/12 px-2 py-0.5 text-[12px] font-bold text-accent-ink">ถัดไป</span>}
+                <span className="flex items-center gap-1 text-[13px] tabular-nums text-label-2">
+                  {all && <Check size={14} strokeWidth={3} className="text-ok" />}
+                  {done}/{c.links.length}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      </Sheet>
       <Toaster />
     </div>
+    </MotionConfig>
   )
 }
 
@@ -391,7 +431,7 @@ function EmptyState({ tab, filter, onAdd, onEditFilter }: { tab: Tab; filter: st
       <div className="text-[19px] font-bold tracking-tight">{text.h}</div>
       <div className="mt-1 text-[14px] leading-relaxed text-label-2">{text.p}</div>
       {tab !== 'buzz' && filter === 'all' && (
-        <button onClick={onAdd} className="mt-5 rounded-full bg-accent px-5 py-2.5 text-[15px] font-semibold text-white">
+        <button onClick={onAdd} className="mt-5 rounded-full bg-accent-strong px-5 py-2.5 text-[15px] font-semibold text-white">
           เพิ่มลิงก์แรก
         </button>
       )}
@@ -446,7 +486,7 @@ function OtaBanner() {
 }
 
 /** "12/119 listened" for the open folder, with its reset action. */
-function FolderSummary({ collections, progress, onReset }: { collections: Collection[]; progress: Record<string, { done: boolean; t: number }>; onReset: () => void }) {
+function FolderSummary({ collections, progress, onReset, onJump }: { collections: Collection[]; progress: Record<string, { done: boolean; t: number }>; onReset: () => void; onJump?: () => void }) {
   const links = collections.flatMap((c) => c.links)
   if (links.length === 0) return null
   const done = links.filter((l) => progress[l.id]?.done).length
@@ -456,7 +496,7 @@ function FolderSummary({ collections, progress, onReset }: { collections: Collec
     <div className="mx-5 mt-3 flex items-center gap-3">
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-1.5 text-[13px] tabular-nums text-label-2">
-          <span className="text-[15px] font-semibold text-label">ฟังแล้ว {done}</span>/ {links.length} คลิป
+          <span className="text-[15px] font-semibold text-label">ฟังแล้ว {done}</span>จาก {links.length} คลิป
           {partial > 0 && <span>· ค้าง {partial}</span>}
         </div>
         <div className="mt-1.5 h-[4px] overflow-hidden rounded-full bg-fill-2">
@@ -468,6 +508,18 @@ function FolderSummary({ collections, progress, onReset }: { collections: Collec
           />
         </div>
       </div>
+      {onJump && (
+        <motion.button
+          whileTap={{ scale: 0.92 }}
+          onClick={() => {
+            tap()
+            onJump()
+          }}
+          className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-fill px-3.5 text-[13px] font-semibold text-label"
+        >
+          <ListTree size={14} /> ไปที่ Pack
+        </motion.button>
+      )}
       <motion.button
         whileTap={{ scale: 0.92 }}
         disabled={!touched}
@@ -476,9 +528,9 @@ function FolderSummary({ collections, progress, onReset }: { collections: Collec
           onReset()
         }}
         aria-label="รีเซ็ตโฟลเดอร์นี้"
-        className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-fill px-3.5 text-[13px] font-semibold text-label-2 disabled:opacity-40"
+        className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-fill text-label-2 disabled:opacity-40"
       >
-        <RotateCcw size={14} /> รีเซ็ต
+        <RotateCcw size={14} />
       </motion.button>
     </div>
   )

@@ -1,18 +1,18 @@
 import { hideImg } from '../lib/format'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'motion/react'
 import {
-  Check, CheckCircle2, FolderPlus, FolderClosed, Plus, ClipboardPaste, Download, ExternalLink, Pencil, Play, RotateCcw, Search, Tag, Trash2, Upload, Battery, Eraser,
+  Check, CheckCircle2, FolderPlus, FolderClosed, Plus, ClipboardPaste, Download, ExternalLink, Pencil, Play, RotateCcw, Search, Tag, Trash2, Upload, Battery, Eraser, Wrench, ChevronRight,
 } from 'lucide-react'
 import { Clipboard } from '@capacitor/clipboard'
 import {
-  BUZZ, addCepLinks, clearAppCache, addFolder, addFolderLinks, deleteFolder, folderPacks, updateFolder, type Folder, deleteCepLink, deleteFilter, findLink, getState, monthKey, monthLabel, replaceState, resetProgress, setDone,
+  BUZZ, addCepLinks, clearAppCache, addFolder, addFolderLinks, deleteFolder, folderPacks, updateFolder, type Folder, deleteCepLink, deleteFilter, findLink, resumeAt, getState, monthKey, monthLabel, replaceState, resetProgress, setDone,
   setState, statusOf, toggleInFilter, uid, updateCepLink, upsertFilter, useStore, type Filter, type Link,
 } from '../lib/store'
-import { norm, thumb } from '../lib/format'
+import { fmtTime, norm, thumb } from '../lib/format'
 import { parseBulk, parseVideoId, splitTitle } from '../lib/parse'
 import { BgAudio, isNative, openExternal, tap } from '../lib/native'
-import { WEB_VERSION, applyNow, checkUpdate, setUpdateUrl, updateUrl, useOta } from '../lib/ota'
+import { WEB_VERSION, applyNow, checkUpdate, useOta } from '../lib/ota'
 import { COLORS, Row, Section, Toggle } from './ui/Primitives'
 import { Sheet } from './ui/Sheet'
 import { ConfirmSheet, toast } from './ui/Motion'
@@ -60,9 +60,9 @@ export function CardActions({ linkId, onClose, onPlay, onEdit, onNewFilter }: {
 
           <Section>
             <Row onClick={() => (onPlay(l), onClose())}>
-              <Play size={20} /> {st === 'partial' ? 'ฟังต่อ' : 'เล่น'}
+              <Play size={20} /> {resumeAt(progress[l.id]) > 0 ? `ฟังต่อจาก ${fmtTime(progress[l.id]?.t ?? 0)}` : st === 'done' ? 'ฟังซ้ำ' : 'เล่น'}
             </Row>
-            {st !== 'new' && (
+            {resumeAt(progress[l.id]) > 0 && (
               <Row onClick={() => (onPlay(l, true), onClose())}>
                 <RotateCcw size={20} /> เล่นตั้งแต่ต้น
               </Row>
@@ -70,7 +70,7 @@ export function CardActions({ linkId, onClose, onPlay, onEdit, onNewFilter }: {
             <Row onClick={() => (setDone(l.id, st !== 'done'), onClose())}>
               <CheckCircle2 size={20} /> {st === 'done' ? 'ทำเครื่องหมายว่ายังไม่ฟัง' : 'ทำเครื่องหมายว่าฟังแล้ว'}
             </Row>
-            {st === 'partial' && (
+            {resumeAt(progress[l.id]) > 0 && (
               <Row onClick={() => (resetProgress(l.id), onClose())}>
                 <RotateCcw size={20} /> ล้างเวลาที่ฟังค้าง
               </Row>
@@ -87,12 +87,12 @@ export function CardActions({ linkId, onClose, onPlay, onEdit, onNewFilter }: {
                 <Row key={f.id} onClick={() => toggleInFilter(f.id, l.id)}>
                   <span className="h-3 w-3 rounded-full" style={{ background: f.color }} />
                   <span className="flex-1">{f.name}</span>
-                  {on && <Check size={20} className="text-accent" />}
+                  {on && <Check size={20} className="text-accent-ink" />}
                 </Row>
               )
             })}
             <Row onClick={() => (onClose(), onNewFilter(l.id))}>
-              <Tag size={20} className="text-accent" /> <span className="text-accent">สร้างตัวกรองใหม่…</span>
+              <Tag size={20} className="text-accent-ink" /> <span className="text-accent-ink">สร้างตัวกรองใหม่…</span>
             </Row>
           </Section>
 
@@ -181,7 +181,7 @@ export function FilterEditor({ open, filter, seedLinkId, onClose, onSaved }: {
       full
       title={filter ? 'แก้ไขตัวกรอง' : 'สร้างตัวกรอง'}
       right={
-        <button onClick={save} disabled={!name.trim()} className="rounded-full bg-accent px-4 py-1.5 text-[15px] font-semibold text-white disabled:opacity-40">
+        <button onClick={save} disabled={!name.trim()} className="rounded-full bg-accent-strong px-4 py-1.5 text-[15px] font-semibold text-white disabled:opacity-40">
           บันทึก
         </button>
       }
@@ -246,7 +246,7 @@ export function FilterEditor({ open, filter, seedLinkId, onClose, onSaved }: {
             onSaved('all')
             onClose()
           }}
-          className="mt-6 w-full rounded-2xl bg-[#ff3b30]/10 py-3.5 text-[16px] font-semibold text-[#ff3b30]"
+          className="mt-6 w-full rounded-2xl bg-danger/10 py-3.5 text-[16px] font-semibold text-danger"
         >
           ลบตัวกรองนี้
         </button>
@@ -360,7 +360,7 @@ export function AddCepSheet({ open, onClose, editing, onAdded, folderId }: {
       full
       title={editing ? 'แก้ไขลิงก์' : folder ? `เพิ่มลงใน ${folder.name}` : 'เพิ่มลิงก์ CEP'}
       right={
-        <button onClick={save} disabled={!canSave} className="rounded-full bg-accent px-4 py-1.5 text-[15px] font-semibold text-white disabled:opacity-40">
+        <button onClick={save} disabled={!canSave} className="rounded-full bg-accent-strong px-4 py-1.5 text-[15px] font-semibold text-white disabled:opacity-40">
           {editing ? 'บันทึก' : mode === 'bulk' && parsed.length ? `เพิ่ม ${parsed.length}` : 'เพิ่ม'}
         </button>
       }
@@ -443,7 +443,7 @@ export function AddCepSheet({ open, onClose, editing, onAdded, folderId }: {
               <img onError={hideImg} src={thumb(vid, 'hq')} alt="" className="aspect-video w-full object-cover" />
             </motion.div>
           )}
-          {url && !vid && <div className="text-[13px] text-[#ff3b30]">ลิงก์นี้ไม่ใช่ลิงก์ YouTube</div>}
+          {url && !vid && <div className="text-[13px] text-danger">ลิงก์นี้ไม่ใช่ลิงก์ YouTube</div>}
           <input
             value={title}
             onChange={(e) => setTitle(e.target.value)}
@@ -501,15 +501,13 @@ export function AddCepSheet({ open, onClose, editing, onAdded, folderId }: {
 /* ================================================================== */
 export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const autoNext = useStore((s) => s.autoNext)
-  const progress = useStore((s) => s.progress)
-  const [msg, setMsg] = useState('')
   const [battery, setBattery] = useState<boolean | null>(null)
+  const [advanced, setAdvanced] = useState(false)
   useEffect(() => {
-    if (open && isNative) BgAudio.isIgnoringBatteryOptimizations().then((r) => setBattery(r.ignoring)).catch(() => {})
-    if (open) setMsg('')
+    if (open && isNative) BgAudio.isIgnoringBatteryOptimizations().then((r) => setBattery(r.ignoring)).catch(() => setBattery(null))
+    if (!open) setAdvanced(false)
   }, [open])
 
-  const doneCount = Object.values(progress).filter((p) => p.done).length
   const [wipe, setWipe] = useState(false)
   const [busy, setBusy] = useState(false)
   const clearCache = async () => {
@@ -523,56 +521,54 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
       if (isNative) freed = (await BgAudio.clearCache()).freed
       toast(freed > 0 ? `ล้างแคชแล้ว · คืนพื้นที่ ${(freed / 1048576).toFixed(1)} MB` : 'ล้างแคชแล้ว')
     } catch {
-      toast('ล้างแคชในแอปแล้ว · ติดตั้ง APK 1.7 เพื่อล้างรูปปกด้วย')
+      toast('ล้างแคชในแอปแล้ว · ติดตั้ง APK 1.7 ขึ้นไปเพื่อล้างรูปปกด้วย')
     } finally {
       setBusy(false)
     }
   }
 
-  const exportData = async () => {
-    const json = JSON.stringify({ app: 'buzzolute-link', v: 1, data: getState() })
+  const backupName = () => `buzzolutelink-backup-${new Date().toISOString().slice(0, 10)}.json`
+  const backupText = () => JSON.stringify({ app: 'buzzolute-link', v: 1, at: Date.now(), data: getState() })
+  const exportFile = async () => {
+    const name = backupName()
+    const text = backupText()
     try {
-      if (isNative) await Clipboard.write({ string: json })
-      else await navigator.clipboard.writeText(json)
-      setMsg('คัดลอกข้อมูลสำรองแล้ว — วางเก็บไว้ในโน้ตหรือส่งให้ทีมได้')
+      if (isNative) await BgAudio.shareFile({ name, text })
+      else {
+        const a = document.createElement('a')
+        a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
+        a.download = name
+        a.click()
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+      }
     } catch {
-      setMsg('คัดลอกไม่สำเร็จ')
+      // APK older than 1.9 has no file sharing – fall back to the clipboard
+      await copyText(text)
+      toast('คัดลอกข้อมูลสำรองแล้ว · ติดตั้ง APK 1.9 เพื่อบันทึกเป็นไฟล์')
     }
   }
-  const importData = async () => {
-    const txt = await readClipboard()
+  const restore = (txt: string, from: string) => {
     try {
       const j = JSON.parse(txt)
-      if (j.app !== 'buzzolute-link') throw new Error()
+      if (j.app !== 'buzzolute-link' || typeof j.data !== 'object' || !j.data) throw new Error()
+      const before = getState()
       replaceState(j.data)
-      setMsg('กู้คืนข้อมูลเรียบร้อย')
+      toast(`กู้คืนข้อมูลจาก${from}แล้ว`, () => replaceState(before))
     } catch {
-      setMsg('ไม่พบข้อมูลสำรองในคลิปบอร์ด')
+      toast(from === 'ไฟล์' ? 'ไฟล์นี้ไม่ใช่ไฟล์สำรองของแอป' : 'ไม่พบข้อมูลสำรองในคลิปบอร์ด')
     }
   }
+  const fileInput = useRef<HTMLInputElement>(null)
 
   return (
     <Sheet open={open} onClose={onClose} title="ตั้งค่า">
-      <div className="mt-1 grid grid-cols-2 gap-3">
-        <div className="rounded-2xl bg-fill/60 p-4">
-          <div className="text-[28px] font-bold tabular-nums">{doneCount}</div>
-          <div className="text-[13px] text-label-2">คลิปที่ฟังจบ</div>
-        </div>
-        <div className="rounded-2xl bg-fill/60 p-4">
-          <div className="text-[28px] font-bold tabular-nums">
-            {Math.round(Object.values(progress).reduce((a, p) => a + (p.done ? p.d : p.t), 0) / 3600)}
-          </div>
-          <div className="text-[13px] text-label-2">ชั่วโมงที่ฟัง</div>
-        </div>
-      </div>
-
       <Section title="การเล่น">
-        <div className="flex min-h-[50px] items-center justify-between border-b border-sep px-4 py-2">
+        <div className="flex min-h-[50px] items-center justify-between gap-3 border-b border-sep px-4 py-2">
           <div>
             <div className="text-[16px]">เล่นตอนถัดไปอัตโนมัติ</div>
-            <div className="text-[12px] text-label-2">จบคลิปแล้วไปคลิปถัดไปที่ยังไม่ฟัง</div>
+            <div className="text-[13px] text-label-2">จบคลิปแล้วไปคลิปถัดไปที่ยังไม่ฟัง</div>
           </div>
-          <Toggle on={autoNext} onChange={(b) => setState(() => ({ autoNext: b }))} />
+          <Toggle label="เล่นตอนถัดไปอัตโนมัติ" on={autoNext} onChange={(b) => setState(() => ({ autoNext: b }))} />
         </div>
         {isNative && (
           <Row
@@ -584,32 +580,73 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
             <Battery size={20} />
             <span className="flex-1">
               ให้เล่นเบื้องหลังได้ไม่สะดุด
-              <span className="block text-[12px] text-label-2">ปิดการประหยัดแบตเตอรี่สำหรับแอปนี้</span>
+              <span className="block text-[13px] text-label-2">ปิดการประหยัดแบตเตอรี่สำหรับแอปนี้</span>
             </span>
-            <span className={`text-[13px] font-semibold ${battery ? 'text-[#34c759]' : 'text-accent'}`}>{battery ? 'เปิดแล้ว' : 'ตั้งค่า'}</span>
+            <span className={`text-[13px] font-semibold ${battery ? 'text-ok' : 'text-accent-ink'}`}>{battery ? 'เปิดแล้ว' : 'ตั้งค่า'}</span>
           </Row>
         )}
       </Section>
 
-      <Section title="ข้อมูล">
-        <Row onClick={exportData}>
-          <Upload size={20} /> สำรองข้อมูล (คัดลอก)
+      <Section title="ข้อมูลของฉัน" footer="ข้อมูลทั้งหมดเก็บในเครื่องนี้เท่านั้น บันทึกไฟล์สำรองไว้ใน Drive หรือ LINE เผื่อเปลี่ยนเครื่องหรือลบแอป">
+        <Row onClick={exportFile}>
+          <Upload size={20} />
+          <span className="flex-1">
+            บันทึกไฟล์สำรอง
+            <span className="block text-[13px] text-label-2">นาทีที่ฟัง ประวัติ CEP โฟลเดอร์ และตัวกรอง</span>
+          </span>
         </Row>
-        <Row onClick={importData}>
-          <Download size={20} /> กู้คืนจากคลิปบอร์ด
+        <Row onClick={() => fileInput.current?.click()}>
+          <Download size={20} /> กู้คืนจากไฟล์สำรอง
         </Row>
+        <input
+          ref={fileInput}
+          type="file"
+          accept=".json,application/json,text/plain"
+          className="hidden"
+          onChange={async (e) => {
+            const f = e.target.files?.[0]
+            e.target.value = ''
+            if (f) restore(await f.text(), 'ไฟล์')
+          }}
+        />
         <Row onClick={clearCache}>
           <Eraser size={20} />
           <span className="flex-1">
             ล้างแคช
-            <span className="block text-[12px] text-label-2">ลบรูปปกและไฟล์ชั่วคราว · นาทีที่ฟังและประวัติยังอยู่ครบ</span>
+            <span className="block text-[13px] text-label-2">ลบรูปปกและไฟล์ชั่วคราว · นาทีที่ฟังและประวัติยังอยู่ครบ</span>
           </span>
           {busy && <span className="h-4 w-4 animate-spin rounded-full border-2 border-label-3 border-t-label" />}
         </Row>
-        <Row danger onClick={() => setWipe(true)}>
-          <Trash2 size={20} /> รีเซ็ตความคืบหน้าทุกโฟลเดอร์
+      </Section>
+
+      <UpdateSection />
+
+      <Section>
+        <Row onClick={() => setAdvanced((a) => !a)}>
+          <Wrench size={20} />
+          <span className="flex-1">ขั้นสูง</span>
+          <ChevronRight size={18} className={`text-label-2 transition-transform ${advanced ? 'rotate-90' : ''}`} />
         </Row>
       </Section>
+      {advanced && (
+        <>
+          <DiagSection />
+          <Section title="อื่น ๆ">
+            <Row onClick={async () => restore(await readClipboard(), 'คลิปบอร์ด')}>
+              <ClipboardPaste size={20} />
+              <span className="flex-1">
+                กู้คืนจากคลิปบอร์ด
+                <span className="block text-[13px] text-label-2">สำหรับข้อมูลสำรองแบบคัดลอกจากเวอร์ชันก่อน</span>
+              </span>
+            </Row>
+          </Section>
+          <Section title="โซนอันตราย">
+            <Row danger onClick={() => setWipe(true)}>
+              <Trash2 size={20} /> รีเซ็ตความคืบหน้าทุกโฟลเดอร์
+            </Row>
+          </Section>
+        </>
+      )}
       <ConfirmSheet
         open={wipe}
         onClose={() => setWipe(false)}
@@ -623,12 +660,14 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
           toast('รีเซ็ตแล้ว', () => setState(() => ({ progress: before.progress, lastId: before.lastId })))
         }}
       />
-      <UpdateSection />
-      <DiagSection />
-      {msg && <div className="mt-3 text-center text-[13px] text-label-2">{msg}</div>}
-      <div className="mt-6 text-center text-[12px] text-label-3">BuzzoluteLink {WEB_VERSION} · คลิปทั้งหมดเล่นผ่าน YouTube</div>
+      <div className="mt-6 text-center text-[13px] text-label-2">BuzzoluteLink {WEB_VERSION} · คลิปทั้งหมดเล่นผ่าน YouTube</div>
     </Sheet>
   )
+}
+
+async function copyText(text: string) {
+  if (isNative) await Clipboard.write({ string: text })
+  else await navigator.clipboard.writeText(text).catch(() => undefined)
 }
 
 /* ================================================================== */
@@ -670,7 +709,7 @@ export function FolderSheet({ open, folder, onClose, onSaved }: {
       onClose={onClose}
       title={folder ? 'แก้ไขโฟลเดอร์' : 'โฟลเดอร์ใหม่'}
       right={
-        <button onClick={save} disabled={!name.trim()} className="rounded-full bg-accent px-4 py-1.5 text-[15px] font-semibold text-white disabled:opacity-40">
+        <button onClick={save} disabled={!name.trim()} className="rounded-full bg-accent-strong px-4 py-1.5 text-[15px] font-semibold text-white disabled:opacity-40">
           {folder ? 'บันทึก' : 'สร้าง'}
         </button>
       }
@@ -707,7 +746,7 @@ export function FolderSheet({ open, folder, onClose, onSaved }: {
             onSaved(null)
             onClose()
           }}
-          className="mt-6 w-full rounded-2xl bg-[#ff3b30]/10 py-3.5 text-[16px] font-semibold text-[#ff3b30]"
+          className="mt-6 w-full rounded-2xl bg-danger/10 py-3.5 text-[16px] font-semibold text-danger"
         >
           {confirmDel ? `แตะอีกครั้งเพื่อลบ (${count} ลิงก์จะหายไป)` : 'ลบโฟลเดอร์นี้'}
         </button>
@@ -718,11 +757,9 @@ export function FolderSheet({ open, folder, onClose, onSaved }: {
 
 function UpdateSection() {
   const ota = useOta()
-  const [adv, setAdv] = useState(false)
-  const [url, setUrl] = useState(updateUrl())
   const [crash, setCrash] = useState('')
   useEffect(() => {
-    if (isNative) BgAudio.lastCrash().then((r) => setCrash(r.text)).catch(() => {})
+    if (isNative) BgAudio.lastCrash().then((r) => setCrash(r.text)).catch(() => setCrash(''))
   }, [])
   const status =
     ota.s === 'checking' ? 'กำลังตรวจ…'
@@ -731,7 +768,7 @@ function UpdateSection() {
     : ota.s === 'ready' ? `${ota.version} พร้อมแล้ว`
     : ota.s === 'needApk' ? `${ota.version} ต้องติดตั้ง APK ใหม่`
     : ota.s === 'error' ? `ตรวจไม่สำเร็จ (${ota.msg})`
-    : ota.s === 'off' ? 'ยังไม่ได้ตั้งแหล่งอัปเดต'
+    : ota.s === 'off' ? 'อัปเดตได้เฉพาะในแอปที่ติดตั้ง'
     : ''
   return (
     <Section title="อัปเดตแอป">
@@ -739,54 +776,27 @@ function UpdateSection() {
         <Download size={20} />
         <span className="flex-1">
           {ota.s === 'ready' ? 'ใช้อัปเดตตอนนี้' : 'ตรวจหาอัปเดต'}
-          <span className="block text-[12px] text-label-2">เวอร์ชัน {WEB_VERSION}{status ? ` · ${status}` : ''}</span>
+          <span className="block text-[13px] text-label-2">เวอร์ชัน {WEB_VERSION}{status ? ` · ${status}` : ''}</span>
         </span>
       </Row>
       {crash && (
         <Row
           onClick={async () => {
-            await Clipboard.write({ string: crash })
+            await copyText(crash)
             await BgAudio.lastCrash({ clear: true })
             setCrash('')
-            tap('light')
+            toast('คัดลอกรายงานแล้ว · ส่งให้คนดูแลแอปได้เลย')
           }}
         >
-          <ClipboardPaste size={20} className="text-red-500" />
+          <ClipboardPaste size={20} className="text-danger" />
           <span className="flex-1">
             คัดลอกรายงานแอปปิดตัวเอง
-            <span className="block text-[12px] text-label-2">ส่งให้คนดูแลแอปเพื่อแก้ไข</span>
+            <span className="block text-[13px] text-label-2">ส่งให้คนดูแลแอปเพื่อแก้ไข</span>
           </span>
         </Row>
       )}
-      <Row onClick={() => setAdv((a) => !a)}>
-        <Settings2Icon />
-        <span className="flex-1 text-[14px] text-label-2">ตั้งค่าขั้นสูง: แหล่งอัปเดต</span>
-      </Row>
-      {adv && (
-        <div className="flex gap-2 px-4 pb-3">
-          <input
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            placeholder="https://…/latest.json"
-            className="h-10 min-w-0 flex-1 rounded-xl bg-fill px-3 text-[13px] outline-none"
-          />
-          <button
-            onClick={() => {
-              setUpdateUrl(url)
-              checkUpdate(true)
-            }}
-            className="rounded-xl bg-label px-3 text-[13px] font-semibold text-bg"
-          >
-            บันทึก
-          </button>
-        </div>
-      )}
     </Section>
   )
-}
-
-function Settings2Icon() {
-  return <Pencil size={18} className="text-label-2" />
 }
 
 /** Save/restore log – copy & send to the developer when something is off. */
@@ -807,15 +817,13 @@ function DiagSection() {
       </Row>
       {open && (
         <div className="px-4 pb-3">
-          <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-xl bg-fill p-3 font-mono text-[11px] leading-relaxed text-label-2">
+          <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-xl bg-fill p-3 font-mono text-[12px] leading-relaxed text-label-2">
             {text || '(ยังไม่มีบันทึก)'}
           </pre>
           <div className="mt-2 flex gap-2">
             <button
               onClick={async () => {
-                const body = `BuzzoluteLink ${WEB_VERSION}\n${getLog()}`
-                if (isNative) await Clipboard.write({ string: body })
-                else await navigator.clipboard.writeText(body).catch(() => {})
+                await copyText(`BuzzoluteLink ${WEB_VERSION}\n${getLog()}`)
                 toast('คัดลอกบันทึกแล้ว · วางส่งให้คนดูแลแอปได้เลย')
               }}
               className="h-10 flex-1 rounded-xl bg-label text-[14px] font-semibold text-bg"

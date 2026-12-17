@@ -36,6 +36,15 @@ export function log(msg: string) {
   Preferences.set({ key: KEY, value: json }).catch(() => {})
 }
 
+/** `.catch(logErr('widget'))` – records a failure once instead of swallowing it. */
+const seen = new Set<string>()
+export const logErr = (what: string) => (e: unknown) => {
+  const msg = `${what} failed: ${(e as Error)?.message ?? String(e)}`
+  if (seen.has(msg)) return
+  seen.add(msg)
+  log(msg)
+}
+
 export const getLog = () => lines.join('\n')
 export function clearLog() {
   lines = []

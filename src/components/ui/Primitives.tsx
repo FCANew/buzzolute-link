@@ -18,11 +18,12 @@ export function IconButton({ children, onClick, label, className = '' }: { child
   )
 }
 
-export function Toggle({ on, onChange }: { on: boolean; onChange: (b: boolean) => void }) {
+export function Toggle({ on, onChange, label }: { on: boolean; onChange: (b: boolean) => void; label?: string }) {
   return (
     <button
       role="switch"
       aria-checked={on}
+      aria-label={label}
       onClick={() => {
         tap()
         onChange(!on)
@@ -74,11 +75,12 @@ export function Equalizer({ className = '' }: { className?: string }) {
 
 export const COLORS = ['#ff375f', '#ff9f0a', '#ffd60a', '#30d158', '#64d2ff', '#0a84ff', '#5e5ce6', '#bf5af2', '#ac8e68']
 
-export function Section({ title, children }: { title?: string; children: ReactNode }) {
+export function Section({ title, footer, children }: { title?: string; footer?: string; children: ReactNode }) {
   return (
     <div className="mt-5">
       {title && <div className="mb-2 px-1 text-[13px] font-medium uppercase tracking-wide text-label-2">{title}</div>}
       <div className="overflow-hidden rounded-2xl bg-fill/60">{children}</div>
+      {footer && <div className="mt-2 px-1 text-[13px] leading-relaxed text-label-2">{footer}</div>}
     </div>
   )
 }
@@ -90,7 +92,7 @@ export function Row({ children, onClick, danger }: { children: ReactNode; onClic
         tap()
         onClick?.()
       }}
-      className={`flex min-h-[50px] w-full items-center gap-3 border-b border-sep px-4 py-3 text-left text-[16px] last:border-0 active:bg-fill ${danger ? 'text-[#ff3b30]' : ''}`}
+      className={`flex min-h-[50px] w-full items-center gap-3 border-b border-sep px-4 py-3 text-left text-[16px] last:border-0 active:bg-fill ${danger ? 'font-medium text-danger' : ''}`}
     >
       {children}
     </button>

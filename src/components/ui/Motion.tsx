@@ -131,7 +131,7 @@ export function ConfirmSheet({
             initial={{ scale: 0.6, rotate: -20, opacity: 0 }}
             animate={{ scale: 1, rotate: 0, opacity: 1 }}
             transition={{ ...springSoft, delay: 0.05 }}
-            className="mb-3 grid h-14 w-14 place-items-center rounded-[18px] bg-[#ff3b30]/12 text-[#ff3b30]"
+            className="mb-3 grid h-14 w-14 place-items-center rounded-[18px] bg-danger/12 text-danger"
           >
             {icon}
           </motion.div>
@@ -145,7 +145,7 @@ export function ConfirmSheet({
             onConfirm()
             onClose()
           }}
-          className="mt-6 h-[52px] w-full rounded-2xl bg-[#ff3b30] text-[16px] font-semibold text-white"
+          className="mt-6 h-[52px] w-full rounded-2xl bg-danger-fill text-[16px] font-semibold text-white"
         >
           {action}
         </motion.button>

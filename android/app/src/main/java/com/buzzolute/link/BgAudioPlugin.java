@@ -42,6 +42,37 @@ public class BgAudioPlugin extends Plugin {
         notifyListeners("action", o, true);
     }
 
+    // ---- backup: share a JSON file to Drive / LINE / Files ----
+    @PluginMethod
+    public void shareFile(PluginCall call) {
+        String name = call.getString("name", "backup.json");
+        String text = call.getString("text", "");
+        if (!name.matches("[0-9A-Za-z._-]{1,80}")) {
+            call.reject("bad name");
+            return;
+        }
+        try {
+            java.io.File dir = new java.io.File(getContext().getCacheDir(), "share");
+            dir.mkdirs();
+            java.io.File f = new java.io.File(dir, name);
+            try (java.io.FileOutputStream o = new java.io.FileOutputStream(f)) {
+                o.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+            android.net.Uri uri = androidx.core.content.FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", f);
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("application/json");
+            send.putExtra(Intent.EXTRA_STREAM, uri);
+            send.putExtra(Intent.EXTRA_SUBJECT, name);
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Intent chooser = Intent.createChooser(send, "บันทึกไฟล์สำรอง");
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(chooser);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject(e.getMessage() == null ? e.toString() : e.getMessage());
+        }
+    }
+
     // ---- OTA (patch updates) ----
     @PluginMethod
     public void otaDownload(PluginCall call) {
@@ -53,7 +84,7 @@ public class BgAudioPlugin extends Plugin {
         }
         new Thread(() -> {
             try {
-                String path = Ota.download(getContext(), url, version);
+                String path = Ota.download(getContext(), url, version, call.getString("sig", ""));
                 JSObject r = new JSObject();
                 r.put("path", path);
                 call.resolve(r);
@@ -72,6 +103,10 @@ public class BgAudioPlugin extends Plugin {
     @PluginMethod
     public void otaApply(PluginCall call) {
         String path = call.getString("path", "");
+        if (!Ota.isVerifiedBundle(getContext(), path)) {
+            call.reject("unverified bundle");
+            return;
+        }
         call.resolve();
         getActivity().runOnUiThread(() -> getBridge().setServerBasePath(path));
     }

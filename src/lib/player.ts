@@ -3,7 +3,7 @@ import { BgAudio, isNative } from './native'
 import { loadYT, YTState, type YTPlayer } from './yt'
 import { BUZZ, findLink, flushNative, getState, linkAfter, linkBefore, logListen, nextUpIn, resumeAt, saveProgress, setState, subscribe } from './store'
 import { thumb } from './format'
-import { log } from './diag'
+import { log, logErr } from './diag'
 import { App as CapApp } from '@capacitor/app'
 
 export type PState = {
@@ -248,7 +248,7 @@ export function pushWidget() {
   const key = JSON.stringify({ ...payload, position: Math.round(payload.position / 5) })
   if (key === lastWidget) return
   lastWidget = key
-  BgAudio.widget(payload).catch(() => {})
+  BgAudio.widget(payload).catch(logErr('widget'))
 }
 
 function syncNative(force = false) {
@@ -267,9 +267,9 @@ function syncNative(force = false) {
       artist: f.link.speaker || f.collection.name,
       artwork: thumb(f.link.videoId, 'hq'),
       ...payload,
-    }).catch(() => {})
+    }).catch(logErr('notification start'))
   } else {
-    BgAudio.update(payload).catch(() => {})
+    BgAudio.update(payload).catch(logErr('notification update'))
   }
 }
 
@@ -381,14 +381,16 @@ export function setSleep(min: number | 'end' | null) {
   else if (min === 'end') set({ sleep: { endOfEpisode: true, label: 'จบตอนนี้' } })
   else set({ sleep: { at: Date.now() + min * 60000, label: `${min} นาที` } })
 }
-export function closePlayer() {
+export function closePlayer(): string | undefined {
+  const id = ps.id
   persistNow()
   yt?.pauseVideo()
   stopTick()
   set({ id: undefined, playing: false, expanded: false, error: undefined })
-  if (isNative) BgAudio.stop().catch(() => {})
+  if (isNative) BgAudio.stop().catch(logErr('notification stop'))
   nativeStarted = false
   pushWidget()
+  return id
 }
 
 export function initNativeBridge() {
@@ -410,7 +412,7 @@ export function initNativeBridge() {
     if (document.hidden) save()
   })
   window.addEventListener('pagehide', save)
-  CapApp.addListener('pause', save).catch(() => {})
+  CapApp.addListener('pause', save).catch(logErr('pause listener'))
   // keep the widget in step with progress / CEP / folder edits
   let t: number | undefined
   subscribe(() => {

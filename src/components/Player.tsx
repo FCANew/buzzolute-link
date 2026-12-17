@@ -5,12 +5,13 @@ import {
   ChevronDown, ExternalLink, Maximize2, Minimize2, Moon, Pause, Play, Repeat, RotateCcw, RotateCw, SkipBack, SkipForward, X,
 } from 'lucide-react'
 import {
-  attachHost, closePlayer, next, prev, seek, setExpanded, setRate, setSleep, skip, toggle, usePlayer,
+  attachHost, closePlayer, next, play, prev, seek, setExpanded, setRate, setSleep, skip, toggle, usePlayer,
 } from '../lib/player'
 import { findLink, setState, useStore } from '../lib/store'
 import { fmtTime, thumb } from '../lib/format'
 import { isNative, openExternal, pushBack, tap } from '../lib/native'
 import { SystemBars, SystemBarsStyle } from '@capacitor/core'
+import { toast } from './ui/Motion'
 
 const RATES = [0.75, 1, 1.25, 1.5, 1.75, 2]
 const SLEEPS: (number | 'end' | null)[] = [null, 15, 30, 60, 'end']
@@ -51,6 +52,12 @@ function useViewport() {
     return () => window.removeEventListener('resize', f)
   }, [])
   return vp
+}
+
+/** Stop playback and hide the player – an undo toast brings it back at the same minute. */
+function stopWithUndo() {
+  const id = closePlayer()
+  if (id) toast('ปิดตัวเล่นแล้ว', () => play(id))
 }
 
 export const MINI_H = 64
@@ -195,12 +202,13 @@ export function Player() {
             dragElastic={0.4}
             onDragEnd={(_, i) => {
               if (i.offset.y < -40) setExpanded(true)
+              else if (i.offset.y > 50) stopWithUndo()
             }}
           >
             <div className="flex h-full items-center gap-3 pl-[104px] pr-2" onClick={() => setExpanded(true)}>
               <div className="min-w-0 flex-1">
                 <div className="truncate text-[15px] font-semibold tracking-tight">{found.link.title}</div>
-                <div className={`truncate text-[12px] ${error ? 'text-[#ff3b30]' : 'text-label-2'}`}>
+                <div className={`truncate text-[12px] ${error ? 'text-danger' : 'text-label-2'}`}>
                   {error ?? (found.link.speaker || found.collection.name)}
                 </div>
               </div>
@@ -231,6 +239,17 @@ export function Player() {
                 className="grid h-11 w-11 place-items-center rounded-full active:bg-fill"
               >
                 <SkipForward size={22} fill="currentColor" />
+              </button>
+              <button
+                aria-label="หยุดและปิดตัวเล่น"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  tap()
+                  stopWithUndo()
+                }}
+                className="-ml-1 grid h-11 w-9 place-items-center rounded-full text-label-2 active:bg-fill"
+              >
+                <X size={19} />
               </button>
             </div>
             <div className="absolute inset-x-4 bottom-0 h-[2px] overflow-hidden rounded-full bg-fill-2">
@@ -273,16 +292,8 @@ export function Player() {
                   <ChevronDown size={24} />
                 </button>
                 <div className="mx-auto h-[5px] w-10 rounded-full bg-white/35" />
-                <button
-                  aria-label="ปิดตัวเล่น"
-                  onClick={() => {
-                    tap()
-                    closePlayer()
-                  }}
-                  className="grid h-10 w-10 place-items-center rounded-full bg-white/12"
-                >
-                  <X size={20} />
-                </button>
+                {/* keeps the grabber centred; stopping lives on the mini player (with undo) */}
+                <div aria-hidden className="h-10 w-10" />
               </div>
 
               {/* video slot (the iframe host floats above this) */}
@@ -293,7 +304,7 @@ export function Player() {
 
               <div className="mt-7 px-6">
                 <div className="text-[13px] font-medium text-white/60">
-                  {found.collection.name} · ตอนที่ {found.link.n}/{found.collection.links.length}
+                  {found.collection.name} · #{found.link.n} จาก {found.collection.links.length}
                 </div>
                 <div className="mt-1 line-clamp-2 text-[22px] font-bold leading-tight tracking-tight">{found.link.title}</div>
                 {found.link.speaker && <div className="mt-1 line-clamp-2 text-[16px] text-white/70">{found.link.speaker}</div>}
@@ -458,7 +469,7 @@ export function Player() {
                     <div className="flex flex-1 items-center justify-center gap-10">
                       <Ctl label="ย้อน 15 วิ" onClick={() => skip(-15)}>
                         <RotateCcw size={30} />
-                        <span className="absolute text-[10px] font-bold">15</span>
+                        <span className="absolute text-[12px] font-bold">15</span>
                       </Ctl>
                       <motion.button
                         whileTap={{ scale: 0.9 }}
@@ -474,7 +485,7 @@ export function Player() {
                       </motion.button>
                       <Ctl label="ข้าม 30 วิ" onClick={() => skip(30)}>
                         <RotateCw size={30} />
-                        <span className="absolute text-[10px] font-bold">30</span>
+                        <span className="absolute text-[12px] font-bold">30</span>
                       </Ctl>
                     </div>
                     <div onClick={(e) => e.stopPropagation()}>
@@ -537,7 +548,7 @@ function Pill({ top, bottom, onClick, active }: { top: React.ReactNode; bottom: 
         tap()
         onClick()
       }}
-      className={`flex h-[62px] flex-col items-center justify-center gap-1 rounded-2xl text-[11px] font-medium transition-colors ${active ? 'bg-white text-black' : 'bg-white/12 text-white/85'}`}
+      className={`flex h-[62px] flex-col items-center justify-center gap-1 rounded-2xl text-[12px] font-medium transition-colors ${active ? 'bg-white text-black' : 'bg-white/12 text-white/85'}`}
     >
       <span className="flex h-5 items-center text-[15px] font-bold">{top}</span>
       <span className="line-clamp-1 px-1">{bottom}</span>

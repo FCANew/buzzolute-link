@@ -19,11 +19,24 @@ public class MainActivity extends BridgeActivity {
 
         WebSettings s = getBridge().getWebView().getSettings();
         s.setMediaPlaybackRequiresUserGesture(false);
+        applyFontScale(s);
 
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(this, new String[] { Manifest.permission.POST_NOTIFICATIONS }, 7);
         }
+    }
+
+    /** Follow the phone's font size setting (capped so layouts stay intact). */
+    private void applyFontScale(WebSettings s) {
+        float scale = getResources().getConfiguration().fontScale;
+        s.setTextZoom(Math.round(Math.max(1f, Math.min(scale, 1.3f)) * 100));
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        if (getBridge() != null && getBridge().getWebView() != null) applyFontScale(getBridge().getWebView().getSettings());
     }
 
     @Override

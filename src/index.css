@@ -7,14 +7,20 @@
   --bg-elev: #ffffff;
   --card: #ffffff;
   --label: #0a0a0c;
-  --label-2: rgba(60, 60, 67, 0.62);
+  /* label-2 tuned to ≥4.5:1 on white and on the grouped background (WCAG AA) */
+  --label-2: rgba(60, 60, 67, 0.76);
   --label-3: rgba(60, 60, 67, 0.32);
   --fill: rgba(118, 118, 128, 0.12);
   --fill-2: rgba(118, 118, 128, 0.2);
   --sep: rgba(60, 60, 67, 0.14);
   --glass: rgba(249, 249, 251, 0.72);
   --shadow: 0 1px 1px rgba(0, 0, 0, 0.04), 0 8px 24px -8px rgba(0, 0, 0, 0.12);
-  --accent: #ff375f;
+  --accent: #ff375f; /* brand pink – fills, bars, icons */
+  --accent-ink: #d70f45; /* pink for text (5.2:1 on white) */
+  --accent-strong: #d70f45; /* pink fill under white text */
+  --danger: #d70015;
+  --danger-fill: #d70015;
+  --ok: #248a3d;
   /* env() for modern WebViews, Capacitor-injected vars as fallback, plus a native minimum */
   --safe-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px), var(--safe-min-top, 0px));
   --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
@@ -29,6 +35,11 @@
     --label: #f5f5f7;
     --label-2: rgba(235, 235, 245, 0.6);
     --label-3: rgba(235, 235, 245, 0.3);
+    --accent-ink: #ff6482;
+    --accent-strong: #e0204f;
+    --danger: #ff6961;
+    --danger-fill: #d70015;
+    --ok: #30d158;
     --fill: rgba(118, 118, 128, 0.24);
     --fill-2: rgba(118, 118, 128, 0.36);
     --sep: rgba(84, 84, 88, 0.5);
@@ -50,6 +61,11 @@
   --color-fill-2: var(--fill-2);
   --color-sep: var(--sep);
   --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-strong: var(--accent-strong);
+  --color-danger: var(--danger);
+  --color-danger-fill: var(--danger-fill);
+  --color-ok: var(--ok);
   --ease-ios: cubic-bezier(0.32, 0.72, 0, 1);
 }
 

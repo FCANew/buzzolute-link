@@ -94,7 +94,7 @@ export function SearchOverlay({ open, onClose, onPlay }: { open: boolean; onClos
                 </button>
               )}
             </div>
-            <button onClick={onClose} className="text-[17px] font-medium text-accent">
+            <button onClick={onClose} className="text-[17px] font-medium text-accent-ink">
               ยกเลิก
             </button>
           </motion.div>
@@ -106,13 +106,13 @@ export function SearchOverlay({ open, onClose, onPlay }: { open: boolean; onClos
                   <>
                     <div className="mb-2 flex items-center justify-between">
                       <div className="text-[13px] font-semibold uppercase tracking-wide text-label-2">ค้นหาล่าสุด</div>
-                      <button className="text-[13px] text-accent" onClick={() => setState(() => ({ recent: [] }))}>
+                      <button className="text-[13px] text-accent-ink" onClick={() => setState(() => ({ recent: [] }))}>
                         ล้าง
                       </button>
                     </div>
                     {recent.map((r) => (
                       <button key={r} onClick={() => setQ(r)} className="flex w-full items-center gap-3 border-b border-sep py-3 text-left text-[16px]">
-                        <Clock size={16} className="text-label-3" /> {r}
+                        <Clock size={16} className="text-label-2" /> {r}
                       </button>
                     ))}
                   </>
@@ -155,7 +155,7 @@ export function SearchOverlay({ open, onClose, onPlay }: { open: boolean; onClos
                         <img onError={hideImg} src={thumb(l.videoId)} alt="" loading="lazy" className={`h-full w-full object-cover ${st === 'done' ? 'opacity-40 grayscale' : ''}`} />
                         {st === 'done' && (
                           <span className="absolute inset-0 grid place-items-center">
-                            <span className="grid h-6 w-6 place-items-center rounded-full bg-[#34c759] text-white">
+                            <span className="grid h-6 w-6 place-items-center rounded-full bg-ok text-white">
                               <Check size={14} strokeWidth={3} />
                             </span>
                           </span>
@@ -168,11 +168,11 @@ export function SearchOverlay({ open, onClose, onPlay }: { open: boolean; onClos
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="line-clamp-2 text-[15px] font-semibold leading-snug">
-                          <span className="mr-1 text-label-3">#{l.n}</span>
+                          <span className="mr-1 text-label-2">#{l.n}</span>
                           <Highlight text={l.title} q={q.trim()} />
                         </div>
                         <div className="line-clamp-1 text-[13px] text-label-2">
-                          {st === 'partial' && p ? <span className="text-accent">{fmtLeft(p.t, p.d)} · </span> : null}
+                          {st === 'partial' && p ? <span className="text-accent-ink">{fmtLeft(p.t, p.d)} · </span> : null}
                           <Highlight text={l.speaker} q={q.trim()} />
                         </div>
                       </div>

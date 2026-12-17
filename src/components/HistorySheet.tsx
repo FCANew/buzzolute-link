@@ -28,6 +28,8 @@ function mins(secs: number) {
   return `${m} นาที`
 }
 
+const MIN_ROW_SECS = 30
+
 export function HistorySheet({ open, onClose, onPlay }: { open: boolean; onClose: () => void; onPlay: (l: Link) => void }) {
   const history = useStore((s) => s.history) ?? []
   const progress = useStore((s) => s.progress)
@@ -44,6 +46,8 @@ export function HistorySheet({ open, onClose, onPlay }: { open: boolean; onClose
       total += s.secs
       if (s.end >= t0) today += s.secs
       if (s.end >= t0 - 6 * DAY) week += s.secs
+      // a quick tap-and-close is not a listening session worth a row (minutes still count above)
+      if (s.secs < MIN_ROW_SECS) continue
       const k = dayLabel(s.end)
       if (!map.has(k)) map.set(k, [])
       map.get(k)!.push(s)
@@ -61,7 +65,7 @@ export function HistorySheet({ open, onClose, onPlay }: { open: boolean; onClose
         title="ประวัติการฟัง"
         right={
           history.length > 0 && (
-            <button onClick={() => setConfirm(true)} className="rounded-full px-3 py-1.5 text-[15px] font-medium text-[#ff3b30] active:bg-fill">
+            <button onClick={() => setConfirm(true)} className="rounded-full px-3 py-1.5 text-[15px] font-medium text-danger active:bg-fill">
               ล้าง
             </button>
           )
@@ -81,7 +85,7 @@ export function HistorySheet({ open, onClose, onPlay }: { open: boolean; onClose
           ))}
         </div>
 
-        {history.length === 0 ? (
+        {groups.length === 0 ? (
           <BlurFade i={3} className="flex flex-col items-center px-6 py-16 text-center">
             <div className="mb-4 grid h-16 w-16 place-items-center rounded-[22px] bg-fill">
               <History size={28} className="text-label-2" />
@@ -115,7 +119,7 @@ export function HistorySheet({ open, onClose, onPlay }: { open: boolean; onClose
             </section>
           ))
         )}
-        <div className="mt-6 text-center text-[12px] text-label-3">ปัดรายการไปทางซ้ายเพื่อลบ</div>
+        <div className="mt-6 text-center text-[12px] text-label-2">ปัดรายการไปทางซ้ายเพื่อลบ</div>
       </Sheet>
 
       <ConfirmSheet
@@ -150,7 +154,7 @@ function HistoryRow({ s, pos, onPlay }: { s: Session; pos?: { t: number; d: numb
 
   return (
     <div className="relative border-b border-sep last:border-0">
-      <motion.div style={{ opacity: bin }} className="absolute inset-y-0 right-0 flex w-28 items-center justify-end bg-[#ff3b30] pr-6 text-white">
+      <motion.div style={{ opacity: bin }} className="absolute inset-y-0 right-0 flex w-28 items-center justify-end bg-danger-fill pr-6 text-white">
         <Trash2 size={20} />
       </motion.div>
       <motion.button
@@ -179,7 +183,7 @@ function HistoryRow({ s, pos, onPlay }: { s: Session; pos?: { t: number; d: numb
           </div>
           {pct > 0 && (
             <div className="absolute inset-x-0 bottom-0 h-[3px] bg-black/30">
-              <div className={`h-full ${pos?.done ? 'bg-[#34c759]' : 'bg-accent'}`} style={{ width: `${pct * 100}%` }} />
+              <div className={`h-full ${pos?.done ? 'bg-ok' : 'bg-accent'}`} style={{ width: `${pct * 100}%` }} />
             </div>
           )}
         </div>
@@ -189,14 +193,14 @@ function HistoryRow({ s, pos, onPlay }: { s: Session; pos?: { t: number; d: numb
             {collection.name} · #{link.n}
           </div>
           <div className="mt-0.5 flex items-center gap-1.5 text-[12px] tabular-nums">
-            <span className="font-semibold text-accent">ฟัง {mins(s.secs)}</span>
-            <span className="text-label-3">·</span>
+            <span className="font-semibold text-accent-ink">ฟัง {mins(s.secs)}</span>
+            <span className="text-label-2">·</span>
             <span className="text-label-2">
               นาทีที่ {fmtTime(s.from)} → {fmtTime(s.to)}
             </span>
           </div>
         </div>
-        <div className="shrink-0 self-start pt-0.5 text-[12px] tabular-nums text-label-3">{clock(s.end)}</div>
+        <div className="shrink-0 self-start pt-0.5 text-[12px] tabular-nums text-label-2">{clock(s.end)}</div>
       </motion.button>
     </div>
   )

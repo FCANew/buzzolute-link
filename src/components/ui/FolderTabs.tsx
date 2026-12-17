@@ -26,13 +26,15 @@ export function FolderTabs<T extends string>({
   }, [value])
   const few = tabs.length <= 2
   return (
-    <div ref={ref} className="no-scrollbar relative flex h-[54px] items-end overflow-x-auto overflow-y-hidden px-4">
+    <div ref={ref} role="tablist" className="no-scrollbar relative flex h-[54px] items-end overflow-x-auto overflow-y-hidden px-4">
       {tabs.map((t) => {
         const active = t.id === value
         return (
           <button
             key={t.id}
             data-tab={t.id}
+            role="tab"
+            aria-selected={active}
             onClick={() => {
               if (!active) tap()
               onChange(t.id)
@@ -58,7 +60,7 @@ export function FolderTabs<T extends string>({
               {t.icon}
               <span className="max-w-[9rem] truncate">{t.label}</span>
               {t.badge && (
-                <span className={`rounded-full px-1.5 py-px text-[11px] font-semibold tabular-nums ${active ? 'bg-label text-bg' : 'bg-fill-2 text-label-2'}`}>{t.badge}</span>
+                <span className={`rounded-full px-1.5 py-px text-[12px] font-semibold tabular-nums ${active ? 'bg-label text-bg' : 'bg-fill-2 text-label-2'}`}>{t.badge}</span>
               )}
             </span>
           </button>

@@ -36,7 +36,7 @@ export function HeroCard({ fallback, onPlay }: { fallback?: Link; onPlay: (l: Li
         if (isLive) toggle()
         else onPlay(link)
       }}
-      className="relative mx-4 overflow-hidden rounded-[28px] bg-black text-white shadow-[0_20px_50px_-20px_rgba(0,0,0,0.5)]"
+      className="relative mx-4 overflow-hidden rounded-[28px] bg-black text-white shadow-[0_20px_50px_-20px_rgba(0,0,0,0.5)] dark:ring-1 dark:ring-white/12"
     >
       <img onError={hideImg} src={thumb(link.videoId, 'hq')} alt="" className="absolute inset-0 h-full w-full scale-125 object-cover opacity-80 blur-2xl" />
       <div className="absolute inset-0 bg-gradient-to-br from-black/30 via-black/20 to-black/60" />

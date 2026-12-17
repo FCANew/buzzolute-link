@@ -356,7 +356,10 @@ export function clearAppCache() {
 export function resetProgress(id: string) {
   setState((s) => {
     const next = { ...s.progress }
-    delete next[id]
+    const prev = next[id]
+    // a clip already marked "listened" keeps that mark – only the minute is cleared
+    if (prev?.done) next[id] = { ...prev, t: 0, at: Date.now() }
+    else delete next[id]
     return { progress: next, resetAt: Date.now() }
   })
 }
