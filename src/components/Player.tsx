@@ -10,7 +10,7 @@ import {
 import { findLink, setState, useStore } from '../lib/store'
 import { fmtTime, thumb } from '../lib/format'
 import { isNative, openExternal, pushBack, tap } from '../lib/native'
-import { SystemBars } from '@capacitor/core'
+import { SystemBars, SystemBarsStyle } from '@capacitor/core'
 
 const RATES = [0.75, 1, 1.25, 1.5, 1.75, 2]
 const SLEEPS: (number | 'end' | null)[] = [null, 15, 30, 60, 'end']
@@ -77,6 +77,11 @@ export function Player() {
     if (mountRef.current) attachHost(mountRef.current)
   }, [])
   useEffect(() => (expanded ? pushBack(() => setExpanded(false)) : undefined), [expanded])
+  useEffect(() => {
+    if (!isNative) return
+    const dark = window.matchMedia('(prefers-color-scheme: dark)').matches
+    SystemBars.setStyle({ style: expanded || dark ? SystemBarsStyle.Dark : SystemBarsStyle.Light }).catch(() => {})
+  }, [expanded])
   const [fs, setFs] = useState(false)
   const [chrome, setChrome] = useState(true)
   useEffect(() => {
@@ -248,15 +253,22 @@ export function Player() {
             dragElastic={0}
             dragMomentum={false}
             onDragEnd={(_, i) => {
-              if (i.offset.y > 140 || i.velocity.y > 700) setExpanded(false)
+              if (i.offset.y > 90 || i.velocity.y > 450) setExpanded(false)
               else animate(sheetY, 0, { type: 'spring', damping: 36, stiffness: 330 })
             }}
           >
-            <img onError={hideImg} src={thumb(found.link.videoId, 'hq')} alt="" className="absolute inset-0 h-full w-full scale-150 object-cover opacity-70 blur-3xl" />
+            <img onError={hideImg} src={thumb(found.link.videoId, 'mq')} alt="" className="absolute left-0 top-0 h-1/4 w-1/4 origin-top-left scale-[4.5] object-cover opacity-70 blur-md" />
             <div className="absolute inset-0 bg-gradient-to-b from-black/40 via-black/55 to-black/85" />
 
-            <div className="relative flex h-full flex-col" style={{ paddingTop: safe.top, paddingBottom: safe.bottom + 16 }}>
-              <div className="flex h-14 touch-none items-center justify-between px-4" onPointerDown={(e) => dragCtl.start(e)}>
+            <div
+              className="relative flex h-full touch-none flex-col"
+              style={{ paddingTop: safe.top, paddingBottom: safe.bottom + 16 }}
+              onPointerDown={(e) => {
+                if ((e.target as HTMLElement).closest('input,[data-nodrag]')) return
+                dragCtl.start(e)
+              }}
+            >
+              <div className="flex h-14 items-center justify-between px-4">
                 <button aria-label="ย่อ" onClick={() => setExpanded(false)} className="grid h-10 w-10 place-items-center rounded-full bg-white/12">
                   <ChevronDown size={24} />
                 </button>
@@ -376,7 +388,7 @@ export function Player() {
 
       {/* overlays above the floating video (outside the sheet's stacking context) */}
       {visible && expanded && !fs && (
-        <>
+        <motion.div className="pointer-events-none fixed inset-0 z-[63] [&>*]:pointer-events-auto" style={{ y: sheetY }}>
                 <button
                   aria-label="เต็มจอ"
                   onClick={() => {
@@ -400,7 +412,7 @@ export function Player() {
                     </button>
                   </div>
                 )}
-        </>
+        </motion.div>
       )}
 
       {/* ---------------- fullscreen video ---------------- */}

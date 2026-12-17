@@ -2,7 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { AnimatePresence, motion } from 'motion/react'
 import { CalendarDays, FolderClosed, FolderPlus, Pencil, Plus, Search, Settings2, Sparkles } from 'lucide-react'
 import { App as CapApp } from '@capacitor/app'
-import { SystemBars, SystemBarsStyle } from '@capacitor/core'
 import {
   BUZZ, currentCollection, hydrateFromNative, monthKey, nextUpIn, statusOf, useStore, type Collection, type Link,
 } from './lib/store'
@@ -28,7 +27,6 @@ export default function App() {
   const filters = useStore((s) => s.filters)
   const lastId = useStore((s) => s.lastId)
   const playingId = usePlayer((s) => s.id)
-  const expanded = usePlayer((s) => s.expanded)
 
   const [tab, setTab] = useState<Tab>('buzz')
   const [filter, setFilter] = useState<string>('all')
@@ -39,8 +37,6 @@ export default function App() {
   const [cepEdit, setCepEdit] = useState<{ open: boolean; link?: Link; folderId?: string }>({ open: false })
   const [folderEdit, setFolderEdit] = useState<{ open: boolean; id?: string }>({ open: false })
   const scroller = useRef<HTMLDivElement>(null)
-  const ota = useOta()
-  const [otaHidden, setOtaHidden] = useState(false)
 
   /* ---------- native wiring ---------- */
   useEffect(() => {
@@ -59,11 +55,6 @@ export default function App() {
       r.then((x) => x.remove())
     }
   }, [])
-  useEffect(() => {
-    if (!isNative) return
-    const dark = window.matchMedia('(prefers-color-scheme: dark)').matches
-    SystemBars.setStyle({ style: expanded || dark ? SystemBarsStyle.Dark : SystemBarsStyle.Light }).catch(() => {})
-  }, [expanded])
 
   /* ---------- data for current tab/filter ---------- */
   const folder = folders.find((f) => f.id === tab)
@@ -307,38 +298,7 @@ export default function App() {
         </div>
       </div>
 
-      <AnimatePresence>
-        {ota.s === 'ready' && !otaHidden && !expanded && (
-          <motion.div
-            initial={{ y: -80, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: -80, opacity: 0 }}
-            transition={{ type: 'spring', damping: 28, stiffness: 320 }}
-            className="glass hairline fixed inset-x-3 z-[45] flex items-center gap-3 rounded-[20px] p-3 shadow-xl"
-            style={{ top: 'calc(var(--safe-top) + 8px)' }}
-          >
-            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent text-white">
-              <Sparkles size={18} />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="text-[14px] font-semibold">อัปเดต {ota.version} พร้อมแล้ว</div>
-              <div className="truncate text-[12px] text-label-2">{ota.notes || 'จะใช้อัตโนมัติเมื่อเปิดแอปครั้งหน้า'}</div>
-            </div>
-            <button onClick={() => setOtaHidden(true)} className="px-2 text-[13px] font-medium text-label-2">
-              ทีหลัง
-            </button>
-            <button
-              onClick={() => {
-                tap('medium')
-                applyNow()
-              }}
-              className="rounded-full bg-label px-3.5 py-2 text-[13px] font-semibold text-bg"
-            >
-              อัปเดตเลย
-            </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <OtaBanner />
 
       <Player />
 
@@ -409,5 +369,46 @@ function EmptyState({ tab, filter, onAdd, onEditFilter }: { tab: Tab; filter: st
         </button>
       )}
     </div>
+  )
+}
+
+/** "Update ready" banner – its own component so the whole page doesn't re-render with the player. */
+function OtaBanner() {
+  const ota = useOta()
+  const expanded = usePlayer((s) => s.expanded)
+  const [otaHidden, setOtaHidden] = useState(false)
+  return (
+    <AnimatePresence>
+        {ota.s === 'ready' && !otaHidden && !expanded && (
+          <motion.div
+            initial={{ y: -80, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: -80, opacity: 0 }}
+            transition={{ type: 'spring', damping: 28, stiffness: 320 }}
+            className="glass hairline fixed inset-x-3 z-[45] flex items-center gap-3 rounded-[20px] p-3 shadow-xl"
+            style={{ top: 'calc(var(--safe-top) + 8px)' }}
+          >
+            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent text-white">
+              <Sparkles size={18} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="text-[14px] font-semibold">อัปเดต {ota.version} พร้อมแล้ว</div>
+              <div className="truncate text-[12px] text-label-2">{ota.notes || 'จะใช้อัตโนมัติเมื่อเปิดแอปครั้งหน้า'}</div>
+            </div>
+            <button onClick={() => setOtaHidden(true)} className="px-2 text-[13px] font-medium text-label-2">
+              ทีหลัง
+            </button>
+            <button
+              onClick={() => {
+                tap('medium')
+                applyNow()
+              }}
+              className="rounded-full bg-label px-3.5 py-2 text-[13px] font-semibold text-bg"
+            >
+              อัปเดตเลย
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
   )
 }
