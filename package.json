@@ -1,7 +1,7 @@
 {
   "name": "buzzolute-link",
   "private": true,
-  "version": "1.6.3",
+  "version": "1.7.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -35,5 +35,6 @@
     "tailwindcss": "^4.3.5",
     "typescript": "~7.0.2",
     "vite": "^8.4.3"
-  }
+  },
+  "minNative": 8
 }

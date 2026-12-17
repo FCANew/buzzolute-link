@@ -111,6 +111,29 @@ final class Ota {
         return dir.getAbsolutePath();
     }
 
+    /** Delete downloaded bundles that are neither in use nor staged. Returns bytes freed. */
+    static long pruneUnused(Context c) {
+        String current = c.getSharedPreferences(CAP_PREFS, Context.MODE_PRIVATE).getString(CAP_PATH, "");
+        String pending = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("pending", "");
+        File[] all = new File(c.getFilesDir(), "ota").listFiles();
+        long freed = 0;
+        if (all != null) for (File f : all) {
+            String p = f.getAbsolutePath();
+            if (p.equals(current) || p.equals(pending)) continue;
+            freed += size(f);
+            deleteRec(f);
+        }
+        return freed;
+    }
+
+    private static long size(File f) {
+        if (f.isFile()) return f.length();
+        long n = 0;
+        File[] kids = f.listFiles();
+        if (kids != null) for (File k : kids) n += size(k);
+        return n;
+    }
+
     private static void deleteRec(File f) {
         if (f == null || !f.exists()) return;
         File[] kids = f.listFiles();

@@ -24,6 +24,17 @@ export type Progress = { t: number; d: number; done: boolean; at: number }
 
 export type Folder = { id: string; name: string; color: string }
 
+/** One listening session: a continuous stretch on one link (merged if resumed within 15 min). */
+export type Session = {
+  id: string
+  linkId: string
+  start: number // wall-clock ms
+  end: number
+  from: number // position in the clip (s) where it started
+  to: number // position where it ended
+  secs: number // seconds of the clip actually played
+}
+
 export type Filter = { id: string; name: string; color: string; linkIds: string[] }
 
 export type State = {
@@ -36,6 +47,9 @@ export type State = {
   autoNext: boolean
   rate: number
   recent: string[]
+  history: Session[]
+  /** wall-clock ms of the last write – lets the newest of localStorage / native backup win */
+  savedAt?: number
 }
 
 export const BUZZ: Collection[] = (buzzPacksRaw as Omit<Collection, 'kind'>[]).map((p) => ({
@@ -54,6 +68,7 @@ const initial: State = {
   autoNext: true,
   rate: 1,
   recent: [],
+  history: [],
 }
 
 function load(): State {
@@ -71,26 +86,38 @@ const subs = new Set<() => void>()
 let saveTimer: number | undefined
 
 function persist() {
+  state = { ...state, savedAt: Date.now() }
   const json = JSON.stringify(state)
   try {
     localStorage.setItem(KEY, json)
   } catch {
     /* ignore */
   }
-  // Native backup (survives WebView storage clears)
+  // Native backup. Android WebView commits localStorage lazily, so a killed app can lose
+  // the last minutes there – SharedPreferences is written right away and wins if newer.
   window.clearTimeout(saveTimer)
-  saveTimer = window.setTimeout(() => {
-    Preferences.set({ key: KEY, value: json }).catch(() => {})
-  }, 800)
+  saveTimer = window.setTimeout(() => flushNative(json), 1500)
 }
 
-/** Restore from native Preferences if WebView storage was wiped. */
+/** Write the native backup now (called when the app goes to the background). */
+export function flushNative(json = JSON.stringify(state)) {
+  window.clearTimeout(saveTimer)
+  Preferences.set({ key: KEY, value: json }).catch(() => {})
+}
+
+/** On launch: take whichever copy (WebView storage or native backup) is newer. */
 export async function hydrateFromNative() {
-  if (localStorage.getItem(KEY)) return
   try {
     const { value } = await Preferences.get({ key: KEY })
-    if (value) {
-      state = { ...initial, ...JSON.parse(value) }
+    if (!value) {
+      if (localStorage.getItem(KEY)) flushNative()
+      return
+    }
+    const nat = JSON.parse(value) as State
+    const local = localStorage.getItem(KEY)
+    const localAt = local ? ((JSON.parse(local) as State).savedAt ?? 0) : -1
+    if ((nat.savedAt ?? 0) > localAt || !local) {
+      state = { ...initial, ...nat }
       localStorage.setItem(KEY, value)
       subs.forEach((f) => f())
     }
@@ -216,6 +243,58 @@ export function setDone(id: string, done: boolean) {
   setState((s) => {
     const prev = s.progress[id]
     return { progress: { ...s.progress, [id]: { t: 0, d: prev?.d ?? 0, done, at: Date.now() } } }
+  })
+}
+
+/** Forget progress for every link in these collections (one folder). Returns an undo. */
+export function resetCollections(cols: Collection[]) {
+  const before = getState().progress
+  const lastBefore = getState().lastId
+  const ids = new Set(cols.flatMap((c) => c.links.map((l) => l.id)))
+  setState((s) => {
+    const next: Record<string, Progress> = {}
+    for (const [k, v] of Object.entries(s.progress)) if (!ids.has(k)) next[k] = v
+    return { progress: next }
+  })
+  return () => setState(() => ({ progress: before, lastId: lastBefore }))
+}
+
+/* ---------------- listening history ---------------- */
+const HISTORY_MAX = 500
+const MERGE_GAP = 15 * 60 * 1000
+
+export function logListen(linkId: string, from: number, to: number, secs: number) {
+  if (secs < 1) return
+  setState((s) => {
+    const h = s.history ?? []
+    const now = Date.now()
+    const last = h[0]
+    if (last && last.linkId === linkId && now - last.end < MERGE_GAP) {
+      const merged = { ...last, end: now, to, secs: last.secs + secs }
+      return { history: [merged, ...h.slice(1)] }
+    }
+    const sess: Session = { id: Math.random().toString(36).slice(2, 10), linkId, start: now - secs * 1000, end: now, from, to, secs }
+    return { history: [sess, ...h].slice(0, HISTORY_MAX) }
+  })
+}
+
+export function deleteSession(id: string) {
+  setState((s) => ({ history: (s.history ?? []).filter((x) => x.id !== id) }))
+}
+
+export function clearHistory() {
+  const before = getState().history
+  setState(() => ({ history: [] }))
+  return () => setState(() => ({ history: before }))
+}
+
+/** Tidy app data without touching listening positions or history. */
+export function clearAppCache() {
+  setState((s) => {
+    const known = new Set(allCollections(s).flatMap((c) => c.links.map((l) => l.id)))
+    const progress: Record<string, Progress> = {}
+    for (const [k, v] of Object.entries(s.progress)) if (known.has(k)) progress[k] = v
+    return { recent: [], progress }
   })
 }
 

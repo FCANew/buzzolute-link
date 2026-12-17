@@ -85,6 +85,39 @@ public class BgAudioPlugin extends Plugin {
         call.resolve(r);
     }
 
+    /** HTTP/image cache + temp files + unused OTA bundles. Never touches localStorage/Preferences. */
+    @PluginMethod
+    public void clearCache(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            long freed = 0;
+            try {
+                freed += sizeOf(getContext().getCacheDir());
+                getBridge().getWebView().clearCache(true);
+                java.io.File[] kids = getContext().getCacheDir().listFiles();
+                if (kids != null) for (java.io.File k : kids) deleteRec(k);
+                freed += Ota.pruneUnused(getContext());
+            } catch (Exception ignored) {}
+            JSObject r = new JSObject();
+            r.put("freed", freed);
+            call.resolve(r);
+        });
+    }
+
+    private static long sizeOf(java.io.File f) {
+        if (f == null || !f.exists()) return 0;
+        if (f.isFile()) return f.length();
+        long n = 0;
+        java.io.File[] kids = f.listFiles();
+        if (kids != null) for (java.io.File k : kids) n += sizeOf(k);
+        return n;
+    }
+
+    private static void deleteRec(java.io.File f) {
+        java.io.File[] kids = f.listFiles();
+        if (kids != null) for (java.io.File k : kids) deleteRec(k);
+        f.delete();
+    }
+
     @PluginMethod
     public void lastCrash(PluginCall call) {
         java.io.File f = new java.io.File(getContext().getFilesDir(), "last_crash.txt");

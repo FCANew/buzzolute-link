@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { CalendarDays, FolderClosed, FolderPlus, Pencil, Plus, Search, Settings2, Sparkles } from 'lucide-react'
+import { CalendarDays, FolderClosed, FolderPlus, History, Pencil, Plus, RotateCcw, Search, Settings2, Sparkles } from 'lucide-react'
 import { App as CapApp } from '@capacitor/app'
 import {
-  BUZZ, currentCollection, hydrateFromNative, monthKey, nextUpIn, statusOf, useStore, type Collection, type Link,
+  BUZZ, currentCollection, hydrateFromNative, monthKey, nextUpIn, resetCollections, statusOf, useStore, type Collection, type Link,
 } from './lib/store'
 import { initNativeBridge, play, usePlayer } from './lib/player'
 import { isNative, popBack, tap } from './lib/native'
 import { applyNow, checkUpdate, useOta } from './lib/ota'
 import { HeroCard } from './components/HeroCard'
+import { HistorySheet } from './components/HistorySheet'
+import { ConfirmSheet, Toaster, toast } from './components/ui/Motion'
 import { PackRow } from './components/PackRow'
 import { Player, MINI_H } from './components/Player'
 import { SearchOverlay } from './components/SearchOverlay'
@@ -32,6 +34,8 @@ export default function App() {
   const [filter, setFilter] = useState<string>('all')
   const [searchOpen, setSearchOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [resetOpen, setResetOpen] = useState(false)
   const [actionId, setActionId] = useState<string>()
   const [filterEdit, setFilterEdit] = useState<{ open: boolean; id?: string; seed?: string }>({ open: false })
   const [cepEdit, setCepEdit] = useState<{ open: boolean; link?: Link; folderId?: string }>({ open: false })
@@ -86,6 +90,7 @@ export default function App() {
   const totalBuzz = BUZZ.reduce((a, c) => a + c.links.length, 0)
   const doneBuzz = BUZZ.reduce((a, c) => a + c.links.filter((l) => progress[l.id]?.done).length, 0)
   const cepThisMonth = cep.find((c) => c.id === `cep-${monthKey()}`)
+  const tabName = tab === 'buzz' ? 'Buzz Pack' : tab === 'cep' ? 'CEP' : (folder?.name ?? '')
 
   // center the current pack when the tab changes (and on first load)
   const scrollToRow = useCallback((id: string | undefined, smooth: boolean) => {
@@ -131,6 +136,9 @@ export default function App() {
             </h1>
             <IconButton label="ค้นหา" onClick={() => setSearchOpen(true)}>
               <Search size={19} />
+            </IconButton>
+            <IconButton label="ประวัติการฟัง" onClick={() => setHistoryOpen(true)}>
+              <History size={19} />
             </IconButton>
             <IconButton label="ตั้งค่า" onClick={() => setSettingsOpen(true)}>
               <Settings2 size={19} />
@@ -267,6 +275,8 @@ export default function App() {
               </div>
             )}
 
+            <FolderSummary collections={collections} progress={progress} onReset={() => setResetOpen(true)} />
+
             <AnimatePresence mode="popLayout" initial={false}>
               <motion.div
                 key={tab + filter}
@@ -337,6 +347,20 @@ export default function App() {
         }}
       />
       <SettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <HistorySheet open={historyOpen} onClose={() => setHistoryOpen(false)} onPlay={(l) => onPlay(l)} />
+      <ConfirmSheet
+        open={resetOpen}
+        onClose={() => setResetOpen(false)}
+        icon={<RotateCcw size={26} />}
+        title={`รีเซ็ต ${tabName} ทั้งหมด?`}
+        message={`ทุกคลิปใน ${tabName} จะกลับเป็น “ยังไม่ฟัง” และนาทีที่ฟังค้างจะเริ่มใหม่ ประวัติการฟังยังอยู่ และโฟลเดอร์อื่นไม่ได้รับผลกระทบ`}
+        action="รีเซ็ตทั้งหมด"
+        onConfirm={() => {
+          const undo = resetCollections(collections)
+          toast(`รีเซ็ต ${tabName} แล้ว`, undo)
+        }}
+      />
+      <Toaster />
     </div>
   )
 }
@@ -410,5 +434,44 @@ function OtaBanner() {
           </motion.div>
         )}
       </AnimatePresence>
+  )
+}
+
+/** "12/119 listened" for the open folder, with its reset action. */
+function FolderSummary({ collections, progress, onReset }: { collections: Collection[]; progress: Record<string, { done: boolean; t: number }>; onReset: () => void }) {
+  const links = collections.flatMap((c) => c.links)
+  if (links.length === 0) return null
+  const done = links.filter((l) => progress[l.id]?.done).length
+  const partial = links.filter((l) => !progress[l.id]?.done && (progress[l.id]?.t ?? 0) > 0).length
+  const touched = done + partial > 0
+  return (
+    <div className="mx-5 mt-3 flex items-center gap-3">
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline gap-1.5 text-[13px] tabular-nums text-label-2">
+          <span className="text-[15px] font-semibold text-label">ฟังแล้ว {done}</span>/ {links.length} คลิป
+          {partial > 0 && <span>· ค้าง {partial}</span>}
+        </div>
+        <div className="mt-1.5 h-[4px] overflow-hidden rounded-full bg-fill-2">
+          <motion.div
+            className="h-full rounded-full bg-gradient-to-r from-[#ff9f0a] via-accent to-[#bf5af2]"
+            initial={false}
+            animate={{ width: `${(done / links.length) * 100}%` }}
+            transition={{ type: 'spring', stiffness: 120, damping: 24 }}
+          />
+        </div>
+      </div>
+      <motion.button
+        whileTap={{ scale: 0.92 }}
+        disabled={!touched}
+        onClick={() => {
+          tap()
+          onReset()
+        }}
+        aria-label="รีเซ็ตโฟลเดอร์นี้"
+        className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-fill px-3.5 text-[13px] font-semibold text-label-2 disabled:opacity-40"
+      >
+        <RotateCcw size={14} /> รีเซ็ต
+      </motion.button>
+    </div>
   )
 }

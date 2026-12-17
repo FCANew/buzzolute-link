@@ -10,9 +10,11 @@ if (!base) {
   process.exit(1)
 }
 const notes = process.argv[2] || ''
-const { version } = JSON.parse(readFileSync('package.json', 'utf8'))
-// Native build this bundle needs. Bump versionCode in android/app/build.gradle only when native code changes.
-const minNative = Number(/versionCode\s+(\d+)/.exec(readFileSync('android/app/build.gradle', 'utf8'))[1])
+const pkg = JSON.parse(readFileSync('package.json', 'utf8'))
+const { version } = pkg
+// Oldest APK build (versionCode) this web bundle runs on. Raise "minNative" in package.json only
+// when the web code needs new native code; otherwise older APKs keep getting patches.
+const minNative = Number(pkg.minNative ?? /versionCode\s+(\d+)/.exec(readFileSync('android/app/build.gradle', 'utf8'))[1])
 
 execSync('npm run build', { stdio: 'inherit', env: { ...process.env, VITE_UPDATE_URL: `${base}/latest.json` } })
 rmSync('ota', { recursive: true, force: true })

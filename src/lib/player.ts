@@ -1,8 +1,9 @@
 import { useSyncExternalStore } from 'react'
 import { BgAudio, isNative } from './native'
 import { loadYT, YTState, type YTPlayer } from './yt'
-import { BUZZ, findLink, getState, linkAfter, linkBefore, nextUpIn, saveProgress, setState, subscribe } from './store'
+import { BUZZ, findLink, flushNative, getState, linkAfter, linkBefore, logListen, nextUpIn, saveProgress, setState, subscribe } from './store'
 import { thumb } from './format'
+import { App as CapApp } from '@capacitor/app'
 
 export type PState = {
   id?: string
@@ -110,6 +111,7 @@ function onState(s: number) {
   } else if (s === YTState.PAUSED) {
     set({ playing: false, buffering: false })
     persistNow()
+    flushNative()
     stopTick()
   } else if (s === YTState.ENDED) {
     set({ playing: false, buffering: false })
@@ -122,6 +124,9 @@ function onState(s: number) {
 function onEnded() {
   const id = ps.id
   if (!id) return
+  track(ps.d)
+  commitListen()
+  lis = null
   saveProgress(id, ps.d, ps.d, true)
   if (ps.sleep?.endOfEpisode) {
     set({ sleep: undefined })
@@ -131,13 +136,40 @@ function onEnded() {
   if (next) play(next.id)
 }
 
+/** True while the YouTube player still holds the previous clip (right after loadVideoById). */
+function stale() {
+  const f = ps.id ? findLink(ps.id) : undefined
+  const vd = (yt as unknown as { getVideoData?: () => { video_id?: string } })?.getVideoData?.()
+  return !!(f && vd?.video_id && vd.video_id !== f.link.videoId)
+}
+
+/* listening tracker: counts seconds of the clip that actually played (seeks don't count) */
+let lis: { id: string; from: number; last: number; secs: number } | null = null
+function track(t: number) {
+  if (!ps.id) return
+  if (!lis || lis.id !== ps.id) {
+    commitListen()
+    lis = { id: ps.id, from: t, last: t, secs: 0 }
+    return
+  }
+  const dt = t - lis.last
+  if (dt > 0 && dt <= 6) lis.secs += dt
+  lis.last = t
+}
+function commitListen() {
+  if (!lis || lis.secs < 1) return
+  logListen(lis.id, lis.from, lis.last, Math.round(lis.secs))
+  lis = { ...lis, from: lis.last, secs: 0 }
+}
+
 function startTick() {
   stopTick()
   tick = window.setInterval(() => {
-    if (!yt) return
+    if (!yt || stale()) return
     const t = yt.getCurrentTime() || 0
     const d = yt.getDuration() || ps.d
     set({ t, d })
+    if (ps.playing) track(t)
     const now = Date.now()
     if (now - lastSave > 5000) persistNow()
     if (now - lastNative > 4000) syncNative()
@@ -152,11 +184,15 @@ function stopTick() {
 }
 
 function persistNow() {
-  if (!ps.id || !yt) return
+  if (!ps.id || !yt || stale()) return
   lastSave = Date.now()
   const t = yt.getCurrentTime() || ps.t
   const d = yt.getDuration() || ps.d
-  if (t > 1) saveProgress(ps.id, t, d)
+  if (t > 1) {
+    track(t)
+    commitListen()
+    saveProgress(ps.id, t, d)
+  }
 }
 
 /* ---------------- home-screen widget ---------------- */
@@ -344,10 +380,15 @@ export function initNativeBridge() {
     else if (e.action === 'seek' && e.position != null) seek(e.position)
     else if (e.action === 'stop') closePlayer()
   })
+  const save = () => {
+    persistNow()
+    flushNative()
+  }
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) persistNow()
+    if (document.hidden) save()
   })
-  window.addEventListener('pagehide', persistNow)
+  window.addEventListener('pagehide', save)
+  CapApp.addListener('pause', save).catch(() => {})
   // keep the widget in step with progress / CEP / folder edits
   let t: number | undefined
   subscribe(() => {

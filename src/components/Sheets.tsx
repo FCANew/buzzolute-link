@@ -2,11 +2,11 @@ import { hideImg } from '../lib/format'
 import { useEffect, useMemo, useState } from 'react'
 import { motion } from 'motion/react'
 import {
-  Check, CheckCircle2, FolderPlus, FolderClosed, Plus, ClipboardPaste, Download, ExternalLink, Pencil, Play, RotateCcw, Search, Tag, Trash2, Upload, Battery,
+  Check, CheckCircle2, FolderPlus, FolderClosed, Plus, ClipboardPaste, Download, ExternalLink, Pencil, Play, RotateCcw, Search, Tag, Trash2, Upload, Battery, Eraser,
 } from 'lucide-react'
 import { Clipboard } from '@capacitor/clipboard'
 import {
-  BUZZ, addCepLinks, addFolder, addFolderLinks, deleteFolder, folderPacks, updateFolder, type Folder, deleteCepLink, deleteFilter, findLink, getState, monthKey, monthLabel, replaceState, resetProgress, setDone,
+  BUZZ, addCepLinks, clearAppCache, addFolder, addFolderLinks, deleteFolder, folderPacks, updateFolder, type Folder, deleteCepLink, deleteFilter, findLink, getState, monthKey, monthLabel, replaceState, resetProgress, setDone,
   setState, statusOf, toggleInFilter, uid, updateCepLink, upsertFilter, useStore, type Filter, type Link,
 } from '../lib/store'
 import { norm, thumb } from '../lib/format'
@@ -15,6 +15,7 @@ import { BgAudio, isNative, openExternal, tap } from '../lib/native'
 import { WEB_VERSION, applyNow, checkUpdate, setUpdateUrl, updateUrl, useOta } from '../lib/ota'
 import { COLORS, Row, Section, Toggle } from './ui/Primitives'
 import { Sheet } from './ui/Sheet'
+import { ConfirmSheet, toast } from './ui/Motion'
 
 async function readClipboard() {
   try {
@@ -508,6 +509,24 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
   }, [open])
 
   const doneCount = Object.values(progress).filter((p) => p.done).length
+  const [wipe, setWipe] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const clearCache = async () => {
+    if (busy) return
+    setBusy(true)
+    clearAppCache() // search history + orphaned entries; positions & history untouched
+    let freed = 0
+    try {
+      if ('caches' in window) for (const k of await caches.keys()) await caches.delete(k)
+      sessionStorage.clear()
+      if (isNative) freed = (await BgAudio.clearCache()).freed
+      toast(freed > 0 ? `ล้างแคชแล้ว · คืนพื้นที่ ${(freed / 1048576).toFixed(1)} MB` : 'ล้างแคชแล้ว')
+    } catch {
+      toast('ล้างแคชในแอปแล้ว · ติดตั้ง APK 1.7 เพื่อล้างรูปปกด้วย')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const exportData = async () => {
     const json = JSON.stringify({ app: 'buzzolute-link', v: 1, data: getState() })
@@ -578,15 +597,31 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
         <Row onClick={importData}>
           <Download size={20} /> กู้คืนจากคลิปบอร์ด
         </Row>
-        <Row
-          danger
-          onClick={() => {
-            if (confirm('ล้างประวัติการฟังทั้งหมด?')) setState(() => ({ progress: {}, lastId: undefined }))
-          }}
-        >
-          <Trash2 size={20} /> ล้างประวัติการฟังทั้งหมด
+        <Row onClick={clearCache}>
+          <Eraser size={20} />
+          <span className="flex-1">
+            ล้างแคช
+            <span className="block text-[12px] text-label-2">ลบรูปปกและไฟล์ชั่วคราว · นาทีที่ฟังและประวัติยังอยู่ครบ</span>
+          </span>
+          {busy && <span className="h-4 w-4 animate-spin rounded-full border-2 border-label-3 border-t-label" />}
+        </Row>
+        <Row danger onClick={() => setWipe(true)}>
+          <Trash2 size={20} /> รีเซ็ตความคืบหน้าทุกโฟลเดอร์
         </Row>
       </Section>
+      <ConfirmSheet
+        open={wipe}
+        onClose={() => setWipe(false)}
+        icon={<Trash2 size={26} />}
+        title="รีเซ็ตทุกโฟลเดอร์?"
+        message="ทุกคลิปจะกลับเป็น “ยังไม่ฟัง” ประวัติการฟัง CEP โฟลเดอร์ และตัวกรองยังอยู่"
+        action="รีเซ็ตทั้งหมด"
+        onConfirm={() => {
+          const before = getState()
+          setState(() => ({ progress: {}, lastId: undefined }))
+          toast('รีเซ็ตแล้ว', () => setState(() => ({ progress: before.progress, lastId: before.lastId })))
+        }}
+      />
       <UpdateSection />
       {msg && <div className="mt-3 text-center text-[13px] text-label-2">{msg}</div>}
       <div className="mt-6 text-center text-[12px] text-label-3">BuzzoluteLink {WEB_VERSION} · คลิปทั้งหมดเล่นผ่าน YouTube</div>
