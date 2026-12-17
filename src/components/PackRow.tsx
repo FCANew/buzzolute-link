@@ -1,5 +1,5 @@
 import { hideImg } from '../lib/format'
-import { memo, useEffect, useLayoutEffect, useRef } from 'react'
+import { memo, useLayoutEffect, useRef } from 'react'
 import { motion } from 'motion/react'
 import { Check, MoreHorizontal, Play, Sparkles, TriangleAlert } from 'lucide-react'
 import { statusOf, type Collection, type Link, type Progress } from '../lib/store'
@@ -7,7 +7,7 @@ import { fmtDur, fmtLeft, thumb } from '../lib/format'
 import { Equalizer, ProgressRing } from './ui/Primitives'
 import { tap } from '../lib/native'
 
-export const CARD_W = 'min(74vw, 300px)'
+export const CARD_W = 'min(64vw, 270px)'
 
 type CardProps = {
   link: Link
@@ -27,10 +27,10 @@ const LinkCard = memo(function LinkCard({ link, p, isNext, isPlaying, isCurrentR
     <div
       data-card
       data-link={link.id}
-      className="relative shrink-0 snap-center"
-      style={{ width: CARD_W, transformStyle: 'preserve-3d' }}
+      className="relative shrink-0 snap-start"
+      style={{ width: CARD_W }}
     >
-      <div data-card-inner className="relative will-change-transform" style={{ transition: 'opacity .2s' }}>
+      <div className="relative">
         <motion.button
           whileTap={{ scale: 0.97 }}
           onClick={() => {
@@ -159,51 +159,21 @@ export function PackRow({
   const doneCount = collection.links.filter((l) => progress[l.id]?.done).length
   const total = collection.links.length
 
-  // cover-flow transform
-  useEffect(() => {
-    const el = scroller.current
-    if (!el) return
-    let raf = 0
-    const update = () => {
-      raf = 0
-      const cx = el.scrollLeft + el.clientWidth / 2
-      el.querySelectorAll<HTMLElement>('[data-card]').forEach((card) => {
-        const center = card.offsetLeft + card.offsetWidth / 2
-        const o = Math.max(-2, Math.min(2, (center - cx) / card.offsetWidth))
-        const a = Math.abs(o)
-        const inner = card.firstElementChild as HTMLElement
-        inner.style.transform = `perspective(900px) translateZ(${-a * 60}px) rotateY(${-o * 14}deg) scale(${1 - a * 0.06})`
-        inner.style.opacity = String(1 - Math.min(a, 1.5) * 0.28)
-      })
-    }
-    const onScroll = () => {
-      if (!raf) raf = requestAnimationFrame(update)
-    }
-    update()
-    el.addEventListener('scroll', onScroll, { passive: true })
-    window.addEventListener('resize', onScroll)
-    return () => {
-      el.removeEventListener('scroll', onScroll)
-      window.removeEventListener('resize', onScroll)
-      cancelAnimationFrame(raf)
-    }
-  }, [links.length])
-
-  // On first mount, center the "next up" (or playing) card.
+  // On first mount, bring the "next up" (or playing) card to the start of the row.
   const centered = useRef(false)
   useLayoutEffect(() => {
     const el = scroller.current
     if (!el || centered.current) return
     const target = playingId && links.some((l) => l.id === playingId) ? playingId : nextUp?.id
     const card = target ? el.querySelector<HTMLElement>(`[data-link="${target}"]`) : null
-    if (card) el.scrollLeft = card.offsetLeft + card.offsetWidth / 2 - el.clientWidth / 2
+    if (card) el.scrollLeft = card.offsetLeft - 20
     centered.current = true
   }, [links, nextUp?.id, playingId])
 
   return (
-    <section data-row={collection.id} className="relative snap-center snap-always py-4">
-      <div data-row-inner className="origin-center will-change-transform" style={{ transition: 'transform .35s var(--ease-ios), opacity .35s' }}>
-        <div className="mb-3 flex items-center gap-3 px-6">
+    <section data-row={collection.id} className="relative py-3">
+      <div>
+        <div className="mb-1 flex items-center gap-3 px-5">
           <ProgressRing value={total ? doneCount / total : 0} size={28} stroke={3.5} color={doneCount === total ? '#34c759' : 'var(--accent)'} />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
@@ -218,21 +188,22 @@ export function PackRow({
         </div>
         <div
           ref={scroller}
-          className="no-scrollbar flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-2 pt-3"
-          style={{ paddingInline: `calc((100vw - ${CARD_W}) / 2)`, scrollBehavior: 'smooth' }}
+          className="no-scrollbar flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain px-5 pb-2 pt-3"
+          style={{ scrollPaddingInline: 20 }}
         >
           {links.map((l) => (
             <LinkCard
               key={l.id}
               link={l}
               p={progress[l.id]}
-              isNext={l.id === nextUp?.id}
+              isNext={isCurrent && l.id === nextUp?.id}
               isPlaying={l.id === playingId}
               isCurrentRow={isCurrent}
               onPlay={onPlay}
               onMore={onMore}
             />
           ))}
+          <div aria-hidden className="w-2 shrink-0" />
         </div>
       </div>
     </section>

@@ -39,7 +39,6 @@ export default function App() {
   const [cepEdit, setCepEdit] = useState<{ open: boolean; link?: Link; folderId?: string }>({ open: false })
   const [folderEdit, setFolderEdit] = useState<{ open: boolean; id?: string }>({ open: false })
   const scroller = useRef<HTMLDivElement>(null)
-  const [compact, setCompact] = useState(false)
   const ota = useOta()
   const [otaHidden, setOtaHidden] = useState(false)
 
@@ -97,51 +96,20 @@ export default function App() {
   const doneBuzz = BUZZ.reduce((a, c) => a + c.links.filter((l) => progress[l.id]?.done).length, 0)
   const cepThisMonth = cep.find((c) => c.id === `cep-${monthKey()}`)
 
-  /* ---------- vertical "lock row" focus effect ---------- */
-  useEffect(() => {
-    const el = scroller.current
-    if (!el) return
-    let raf = 0
-    const update = () => {
-      raf = 0
-      setCompact(el.scrollTop > 64)
-      const mid = el.clientHeight * 0.48
-      el.querySelectorAll<HTMLElement>('[data-row]').forEach((row) => {
-        const r = row.getBoundingClientRect()
-        const c = r.top + r.height / 2
-        const a = Math.min(1, Math.abs(c - mid) / (r.height * 1.1))
-        const inner = row.firstElementChild as HTMLElement
-        inner.style.transform = `scale(${1 - a * 0.1})`
-        inner.style.opacity = String(1 - a * 0.5)
-        inner.style.filter = a > 0.55 ? `saturate(${1 - (a - 0.55)})` : ''
-      })
-    }
-    const onScroll = () => {
-      if (!raf) raf = requestAnimationFrame(update)
-    }
-    update()
-    el.addEventListener('scroll', onScroll, { passive: true })
-    return () => {
-      el.removeEventListener('scroll', onScroll)
-      cancelAnimationFrame(raf)
-    }
-  }, [rows])
-
   // center the current pack when the tab changes (and on first load)
   const scrollToRow = useCallback((id: string | undefined, smooth: boolean) => {
     const el = scroller.current
     const row = id ? el?.querySelector<HTMLElement>(`[data-row="${id}"]`) : null
     if (!el || !row) return
-    const top = row.offsetTop - el.clientHeight / 2 + row.offsetHeight / 2
+    const bars = el.querySelector<HTMLElement>('[data-sticky]')?.offsetHeight ?? 0
+    const top = row.offsetTop - bars - 8
     el.scrollTo({ top, behavior: smooth ? 'smooth' : 'instant' })
   }, [])
   const didInit = useRef<Tab | null>(null)
   useLayoutEffect(() => {
     if (didInit.current === tab) return
     didInit.current = tab
-    const first = tab === 'buzz' && current && current !== BUZZ[0]
-    if (first) requestAnimationFrame(() => scrollToRow(current.id, false))
-    else scroller.current?.scrollTo({ top: 0 })
+    scroller.current?.scrollTo({ top: 0 })
   }, [tab, current, scrollToRow])
 
   const onPlay = useCallback((l: Link, fromStart?: boolean) => {
@@ -159,55 +127,36 @@ export default function App() {
 
   return (
     <div className="relative h-full overflow-hidden">
-      {/* compact nav bar (appears on scroll – iOS large-title behaviour) */}
-      <div
-        className={`glass fixed inset-x-0 top-0 z-30 transition-[opacity,box-shadow] duration-300 ${compact ? 'opacity-100 shadow-[0_0.5px_0_var(--sep)]' : 'pointer-events-none opacity-0'}`}
-        style={{ paddingTop: 'var(--safe-top)' }}
-      >
-        <div className="flex h-12 items-center justify-between px-4">
-          <div className="w-20" />
-          <div className="text-[17px] font-semibold tracking-tight">{tab === 'buzz' ? 'Buzz Pack' : tab === 'cep' ? 'CEP' : folder?.name}</div>
-          <div className="flex w-20 justify-end gap-2">
-            <IconButton label="ค้นหา" className="h-8 w-8" onClick={() => setSearchOpen(true)}>
-              <Search size={17} />
-            </IconButton>
-          </div>
-        </div>
-      </div>
-
       <div
         ref={scroller}
-        className="no-scrollbar h-full snap-y snap-mandatory overflow-y-auto overscroll-y-contain"
-        style={{ scrollPaddingTop: 'calc(var(--safe-top) + 48px)' }}
+        className="no-scrollbar h-full overflow-y-auto overscroll-y-contain"
       >
-        {/* ---------- large title ---------- */}
-        <header className="snap-start px-5 pb-4" style={{ paddingTop: 'calc(var(--safe-top) + 14px)' }}>
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <img src="./logo.png" alt="" className="-my-2 h-9 w-auto object-contain" />
-              <div className="text-[13px] font-semibold uppercase tracking-[0.12em] text-label-2">Buzzolution Pack</div>
-            </div>
-            <div className="flex gap-2">
-              <IconButton label="ค้นหา" onClick={() => setSearchOpen(true)}>
-                <Search size={19} />
-              </IconButton>
-              <IconButton label="ตั้งค่า" onClick={() => setSettingsOpen(true)}>
-                <Settings2 size={19} />
-              </IconButton>
-            </div>
+        {/* ---------- top bar: who am I + the two global actions ---------- */}
+        <header className="sticky top-0 z-30 bg-bg px-4 pb-2" style={{ paddingTop: 'calc(var(--safe-top) + 8px)' }}>
+          <div className="flex h-11 items-center gap-2">
+            <img src="./logo.png" alt="" className="h-8 w-auto object-contain" />
+            <h1 className="min-w-0 flex-1 truncate text-[22px] font-extrabold tracking-[-0.03em]">
+              Buzzolute<span className="text-gradient">Link</span>
+            </h1>
+            <IconButton label="ค้นหา" onClick={() => setSearchOpen(true)}>
+              <Search size={19} />
+            </IconButton>
+            <IconButton label="ตั้งค่า" onClick={() => setSettingsOpen(true)}>
+              <Settings2 size={19} />
+            </IconButton>
           </div>
-          <h1 className="mt-1 text-[38px] font-extrabold leading-none tracking-[-0.035em]">
-            Buzzolute<span className="text-gradient">Link</span>
-          </h1>
         </header>
 
-        <div className="snap-start pb-5" style={{ scrollMarginTop: 'calc(var(--safe-top) + 56px)' }}>
+        {/* ---------- primary action: continue where I left off ---------- */}
+        <section className="pb-5 pt-2" aria-label="ฟังต่อ">
           <HeroCard fallback={fallback} onPlay={(l) => onPlay(l)} />
-        </div>
+        </section>
 
         {/* ---------- folder tabs + panel ---------- */}
-        <div className="snap-start" style={{ scrollMarginTop: 'calc(var(--safe-top) + 48px)' }}>
-          <div className="px-4">
+        <div>
+          {/* folders + filters stay reachable while scrolling through packs */}
+          <div data-sticky className="sticky z-20 bg-bg" style={{ top: 'calc(var(--safe-top) + 60px)' }}>
+            <div className="px-4">
             <FolderTabs<Tab>
               tabs={[
                 { id: 'buzz', label: 'Buzz Pack', icon: <FolderClosed size={18} />, badge: `${doneBuzz}/${totalBuzz}` },
@@ -237,10 +186,9 @@ export default function App() {
                 </motion.button>
               }
             />
-          </div>
-          <div className="rounded-t-[30px] bg-card pt-4">
-            {/* filter chips */}
-            <div className="no-scrollbar flex gap-2 overflow-x-auto px-4 pb-1">
+            </div>
+            {/* filter chips sit on the open folder's panel */}
+            <div className="no-scrollbar flex gap-2 overflow-x-auto rounded-t-[26px] bg-card px-4 pb-2 pt-4">
               {chips.map((c) => {
                 const active = filter === c.id
                 const custom = !!c.color
@@ -277,6 +225,8 @@ export default function App() {
                 <Plus size={15} /> ตัวกรอง
               </motion.button>
             </div>
+          </div>
+          <div className="min-h-screen bg-card pt-1">
 
             {tab === 'cep' && (
               <div className="mx-4 mt-4 flex items-center gap-3 rounded-[20px] bg-gradient-to-br from-[#ff9f0a]/15 via-[#ff375f]/10 to-[#bf5af2]/15 p-4">
