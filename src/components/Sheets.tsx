@@ -16,6 +16,7 @@ import { WEB_VERSION, applyNow, checkUpdate, setUpdateUrl, updateUrl, useOta } f
 import { COLORS, Row, Section, Toggle } from './ui/Primitives'
 import { Sheet } from './ui/Sheet'
 import { ConfirmSheet, toast } from './ui/Motion'
+import { clearLog, getLog } from '../lib/diag'
 
 async function readClipboard() {
   try {
@@ -623,6 +624,7 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
         }}
       />
       <UpdateSection />
+      <DiagSection />
       {msg && <div className="mt-3 text-center text-[13px] text-label-2">{msg}</div>}
       <div className="mt-6 text-center text-[12px] text-label-3">BuzzoluteLink {WEB_VERSION} · คลิปทั้งหมดเล่นผ่าน YouTube</div>
     </Sheet>
@@ -785,4 +787,53 @@ function UpdateSection() {
 
 function Settings2Icon() {
   return <Pencil size={18} className="text-label-2" />
+}
+
+/** Save/restore log – copy & send to the developer when something is off. */
+function DiagSection() {
+  const [open, setOpen] = useState(false)
+  const [text, setText] = useState('')
+  useEffect(() => {
+    if (open) setText(getLog())
+  }, [open])
+  return (
+    <Section title="ช่วยแก้บั๊ก">
+      <Row onClick={() => setOpen((o) => !o)}>
+        <Search size={20} />
+        <span className="flex-1">
+          บันทึกการบันทึกนาที
+          <span className="block text-[12px] text-label-2">ดูว่าแอปบันทึก/โหลดนาทีที่ฟังอย่างไร</span>
+        </span>
+      </Row>
+      {open && (
+        <div className="px-4 pb-3">
+          <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-xl bg-fill p-3 font-mono text-[11px] leading-relaxed text-label-2">
+            {text || '(ยังไม่มีบันทึก)'}
+          </pre>
+          <div className="mt-2 flex gap-2">
+            <button
+              onClick={async () => {
+                const body = `BuzzoluteLink ${WEB_VERSION}\n${getLog()}`
+                if (isNative) await Clipboard.write({ string: body })
+                else await navigator.clipboard.writeText(body).catch(() => {})
+                toast('คัดลอกบันทึกแล้ว · วางส่งให้คนดูแลแอปได้เลย')
+              }}
+              className="h-10 flex-1 rounded-xl bg-label text-[14px] font-semibold text-bg"
+            >
+              คัดลอกบันทึก
+            </button>
+            <button
+              onClick={() => {
+                clearLog()
+                setText('')
+              }}
+              className="h-10 rounded-xl bg-fill px-4 text-[14px] font-semibold text-label-2"
+            >
+              ล้าง
+            </button>
+          </div>
+        </div>
+      )}
+    </Section>
+  )
 }

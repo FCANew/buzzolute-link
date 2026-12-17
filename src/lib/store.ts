@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { Preferences } from '@capacitor/preferences'
 import buzzPacksRaw from '../data/buzzPacks.json'
+import { log } from './diag'
 
 export type Link = {
   id: string
@@ -84,10 +85,13 @@ function load(): State {
 }
 
 let state: State = load()
+let hydrated = false
 const subs = new Set<() => void>()
 let saveTimer: number | undefined
 
 function persist() {
+  // never write before the saved copies were merged – that would overwrite newer data
+  if (!hydrated) return
   state = { ...state, savedAt: Date.now() }
   const json = JSON.stringify(state)
   try {
@@ -110,7 +114,7 @@ export function flushNative(json = JSON.stringify(state)) {
   window.clearTimeout(saveTimer)
   saveTimer = undefined
   lastFlush = Date.now()
-  Preferences.set({ key: KEY, value: json }).catch(() => {})
+  Preferences.set({ key: KEY, value: json }).catch((e) => log(`native save FAILED ${e?.message ?? e}`))
 }
 
 /** Apply the position the native playback service saved (e.g. when the app was swiped away). */
@@ -119,32 +123,55 @@ export function applyNativePosition(r: { id: string; t: number; d: number; at: n
   const prev = state.progress[r.id]
   if (prev && (prev.at >= r.at - 1000 || prev.done)) return
   const done = r.d > 0 && r.t / r.d >= 0.95
+  log(`native position applied ${r.id}@${Math.round(r.t)}s (was ${Math.round(prev?.t ?? 0)}s)`)
   setState((s) => ({
     progress: { ...s.progress, [r.id]: { t: done ? 0 : r.t, d: r.d || prev?.d || 0, done, at: r.at } },
     lastId: r.id,
   }))
 }
 
-/** On launch: take whichever copy (WebView storage or native backup) is newer. */
+/** Per-link merge of two saved copies: newest entry wins for each clip; history is unioned. */
+function merge(a: State, b: State): State {
+  const [base, other] = (a.savedAt ?? 0) >= (b.savedAt ?? 0) ? [a, b] : [b, a]
+  const resetAt = Math.max(base.resetAt ?? 0, other.resetAt ?? 0)
+  const progress: Record<string, Progress> = { ...base.progress }
+  for (const [id, p] of Object.entries(other.progress ?? {})) {
+    const cur = progress[id]
+    if (cur ? p.at > cur.at : p.at > resetAt) progress[id] = p
+  }
+  const seen = new Set<string>()
+  const history = [...(base.history ?? []), ...(other.history ?? [])]
+    .filter((h) => (seen.has(h.id) ? false : (seen.add(h.id), true)))
+    .sort((x, y) => y.end - x.end)
+    .slice(0, 500)
+  const newest = Object.entries(progress).sort((x, y) => y[1].at - x[1].at)[0]
+  const lastId = (base.lastId && progress[base.lastId]?.at === newest?.[1].at ? base.lastId : newest?.[0]) ?? base.lastId
+  return { ...initial, ...base, progress, history, resetAt, lastId }
+}
+
+/** On launch: merge WebView storage with the native backup (call before the first render). */
 export async function hydrateFromNative() {
   try {
     const { value } = await Preferences.get({ key: KEY })
-    if (!value) {
-      if (localStorage.getItem(KEY)) flushNative()
-      return
-    }
-    const nat = JSON.parse(value) as State
     const local = localStorage.getItem(KEY)
-    const localAt = local ? ((JSON.parse(local) as State).savedAt ?? 0) : -1
-    if ((nat.savedAt ?? 0) > localAt || !local) {
-      state = { ...initial, ...nat }
-      localStorage.setItem(KEY, value)
-      subs.forEach((f) => f())
-    }
-  } catch {
-    /* ignore */
+    const loc = local ? ({ ...initial, ...JSON.parse(local) } as State) : null
+    const nat = value ? ({ ...initial, ...JSON.parse(value) } as State) : null
+    const brief = (x: State | null) =>
+      x ? `saved ${x.savedAt ? new Date(x.savedAt).toTimeString().slice(0, 8) : '-'} last ${x.lastId ?? '-'}@${Math.round(x.lastId ? (x.progress[x.lastId]?.t ?? 0) : 0)}s` : 'none'
+    log(`launch: local[${brief(loc)}] native[${brief(nat)}]`)
+    if (loc && nat) state = merge(loc, nat)
+    else if (nat) state = nat
+    else if (loc) state = loc
+    hydrated = true
+    log(`using: ${brief(state)}`)
+    persist()
+    subs.forEach((f) => f())
+  } catch (e) {
+    hydrated = true
+    log(`hydrate error ${(e as Error)?.message}`)
   }
 }
+export const isHydrated = () => hydrated
 
 export function getState() {
   return state

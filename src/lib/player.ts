@@ -3,6 +3,7 @@ import { BgAudio, isNative } from './native'
 import { loadYT, YTState, type YTPlayer } from './yt'
 import { BUZZ, findLink, flushNative, getState, linkAfter, linkBefore, logListen, nextUpIn, saveProgress, setState, subscribe } from './store'
 import { thumb } from './format'
+import { log } from './diag'
 import { App as CapApp } from '@capacitor/app'
 
 export type PState = {
@@ -43,6 +44,7 @@ let lastNative = 0
 let nativeStarted = false
 /** resume point not yet confirmed by the player – nothing is saved until it is */
 let pendingStart: number | null = null
+let lastLogged = 0
 
 export function attachHost(el: HTMLElement) {
   host = el
@@ -110,6 +112,7 @@ function onState(s: number) {
       const want = pendingStart
       const at = yt.getCurrentTime() || 0
       if (want > 5 && at < want - 5) yt.seekTo(want, true) // YouTube ignored startSeconds
+      log(`playing ${ps.id} at ${Math.round(at)}s (wanted ${Math.round(want)}s${want > 5 && at < want - 5 ? ', seeked' : ''})`)
       pendingStart = null
       lis = null
     }
@@ -202,6 +205,10 @@ function persistNow() {
     track(t)
     commitListen()
     saveProgress(ps.id, t, d)
+    if (Date.now() - lastLogged > 30000 || !ps.playing) {
+      lastLogged = Date.now()
+      log(`saved ${ps.id}@${Math.round(t)}s${ps.playing ? '' : ' (paused)'}`)
+    }
   }
 }
 
@@ -301,6 +308,7 @@ export async function play(id: string, opts: { expand?: boolean; fromStart?: boo
     if (same && !opts.fromStart) p.playVideo()
     else {
       pendingStart = start
+      log(`play ${id} from ${Math.round(start)}s (saved ${Math.round(prog?.t ?? 0)}s${prog?.done ? ', done' : ''})`)
       p.loadVideoById({ videoId: f.link.videoId, startSeconds: start })
     }
   } catch {
@@ -396,6 +404,7 @@ export function initNativeBridge() {
   const save = () => {
     persistNow()
     flushNative()
+    log(`to background ${ps.id ?? '-'}@${Math.round(ps.t)}s`)
   }
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) save()
