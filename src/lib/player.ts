@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { BgAudio, isNative } from './native'
 import { loadYT, YTState, type YTPlayer } from './yt'
-import { BUZZ, findLink, flushNative, getState, linkAfter, linkBefore, logListen, nextUpIn, saveProgress, setState, subscribe } from './store'
+import { BUZZ, findLink, flushNative, getState, linkAfter, linkBefore, logListen, nextUpIn, resumeAt, saveProgress, setState, subscribe } from './store'
 import { thumb } from './format'
 import { log } from './diag'
 import { App as CapApp } from '@capacitor/app'
@@ -290,7 +290,7 @@ export async function play(id: string, opts: { expand?: boolean; fromStart?: boo
   if (!f) return
   if (ps.id && ps.id !== id) persistNow()
   const prog = getState().progress[id]
-  const start = opts.fromStart || !prog || prog.done ? 0 : Math.max(0, prog.t - 2)
+  const start = opts.fromStart ? 0 : resumeAt(prog)
   const same = ps.id === id
   set({
     id,

@@ -1,7 +1,7 @@
 import { hideImg } from '../lib/format'
 import { motion } from 'motion/react'
 import { Pause, Play } from 'lucide-react'
-import { findLink, useStore, type Link } from '../lib/store'
+import { findLink, resumeAt, useStore, type Link } from '../lib/store'
 import { fmtLeft, thumb } from '../lib/format'
 import { usePlayer, toggle } from '../lib/player'
 import { tap } from '../lib/native'
@@ -25,7 +25,7 @@ export function HeroCard({ fallback, onPlay }: { fallback?: Link; onPlay: (l: Li
   const t = isLive ? liveT : (p?.t ?? 0)
   const d = isLive ? liveD : (p?.d ?? 0)
   const pct = d ? Math.min(1, t / d) : 0
-  const label = !found ? 'เริ่มฟังเลย' : isLive && playing ? 'กำลังเล่น' : p?.done ? 'ฟังจบแล้ว' : 'ฟังต่อจากเดิม'
+  const label = !found ? 'เริ่มฟังเลย' : isLive && playing ? 'กำลังเล่น' : p?.done && !resumeAt(p) ? 'ฟังจบแล้ว' : 'ฟังต่อจากเดิม'
 
   return (
     <motion.div

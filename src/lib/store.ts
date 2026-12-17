@@ -121,11 +121,11 @@ export function flushNative(json = JSON.stringify(state)) {
 export function applyNativePosition(r: { id: string; t: number; d: number; at: number }) {
   if (!r.id || r.t <= 1 || !findLink(r.id) || r.at <= (state.resetAt ?? 0)) return
   const prev = state.progress[r.id]
-  if (prev && (prev.at >= r.at - 1000 || prev.done)) return
-  const done = r.d > 0 && r.t / r.d >= 0.95
+  if (prev && prev.at >= r.at - 1000) return
+  const done = !!prev?.done || (r.d > 0 && r.t / r.d >= 0.95)
   log(`native position applied ${r.id}@${Math.round(r.t)}s (was ${Math.round(prev?.t ?? 0)}s)`)
   setState((s) => ({
-    progress: { ...s.progress, [r.id]: { t: done ? 0 : r.t, d: r.d || prev?.d || 0, done, at: r.at } },
+    progress: { ...s.progress, [r.id]: { t: r.t, d: r.d || prev?.d || 0, done, at: r.at } },
     lastId: r.id,
   }))
 }
@@ -215,6 +215,13 @@ export function findLink(id: string | undefined, s: State = state) {
   return undefined
 }
 
+/** Where playback should resume: the saved minute, unless the clip was played to (nearly) the end. */
+export function resumeAt(p: Progress | undefined): number {
+  if (!p || p.t <= 3) return 0
+  if (p.d > 0 && p.t / p.d >= 0.95) return 0
+  return Math.max(0, p.t - 2)
+}
+
 export type Status = 'done' | 'partial' | 'new'
 
 export function statusOf(p: Progress | undefined): Status {
@@ -279,8 +286,9 @@ export function saveProgress(id: string, t: number, d: number, done?: boolean) {
   setState((s) => {
     const prev = s.progress[id]
     const isDone = done ?? (prev?.done || (d > 0 && t / d >= 0.95))
+    // "done" only marks the card as listened – the minute is always kept so a replay can resume
     return {
-      progress: { ...s.progress, [id]: { t: isDone ? 0 : t, d: d || prev?.d || 0, done: isDone, at: Date.now() } },
+      progress: { ...s.progress, [id]: { t: done === true ? 0 : t, d: d || prev?.d || 0, done: isDone, at: Date.now() } },
       lastId: id,
     }
   })
