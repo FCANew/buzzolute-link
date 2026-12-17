@@ -137,6 +137,10 @@ export function Player() {
   const hy = useMotionValue(0)
   const hs = useMotionValue(1)
   const hr = useMotionValue(20)
+  // how far the mini player is being swiped down (the video thumbnail moves with it)
+  const miniDown = useMotionValue(0)
+  const panned = useRef(false)
+  const miniBottom = useTransform(miniDown, (d) => safe.bottom + 12 - d)
   const geo = useRef({ fullRect, miniRect, h: vp.h })
   geo.current = { fullRect, miniRect, h: vp.h }
   const hz = useTransform(sheetY, (v) => (v < geo.current.h - 1 ? 62 : 42))
@@ -150,16 +154,27 @@ export function Player() {
       const q = Math.min(1, Math.max(0, v / span)) // 0 = in the sheet, 1 = in the mini player
       const s0 = m.width / f.width
       hx.set((m.left - f.left) * q)
-      hy.set(Math.min(v, span))
+      hy.set(Math.min(v, span) + miniDown.get() * q)
       hs.set(1 + (s0 - 1) * q)
       hr.set(20 * (1 - q) + (12 / s0) * q)
     }
     apply(sheetY.get())
-    return sheetY.on('change', apply)
-  }, [sheetY, hx, hy, hs, hr, vp.w, vp.h, safe.top, safe.bottom])
+    const a = sheetY.on('change', apply)
+    const b = miniDown.on('change', () => apply(sheetY.get()))
+    return () => {
+      a()
+      b()
+    }
+  }, [sheetY, miniDown, hx, hy, hs, hr, vp.w, vp.h, safe.top, safe.bottom])
+  const sheetAnim = useRef<ReturnType<typeof animate> | null>(null)
+  const animateSheet = (to: number) => {
+    sheetAnim.current?.stop()
+    sheetAnim.current = animate(sheetY, to, { type: 'spring', damping: 36, stiffness: 330, restDelta: 0.5 })
+  }
   useEffect(() => {
-    const c = animate(sheetY, expanded ? 0 : vp.h, { type: 'spring', damping: 36, stiffness: 330, restDelta: 0.5 })
-    return () => c.stop()
+    animateSheet(expanded ? 0 : vp.h)
+    return () => sheetAnim.current?.stop()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [expanded, vp.h, sheetY])
 
   return (
@@ -201,16 +216,30 @@ export function Player() {
             exit={{ y: 120, opacity: 0 }}
             transition={{ type: 'spring', damping: 30, stiffness: 340 }}
             className="glass hairline fixed inset-x-3 z-40 overflow-hidden rounded-[22px] shadow-[0_12px_40px_-12px_rgba(0,0,0,0.35)]"
-            style={{ bottom: `calc(${safe.bottom}px + 12px)`, height: MINI_H }}
-            drag="y"
-            dragConstraints={{ top: 0, bottom: 0 }}
-            dragElastic={0.4}
-            onDragEnd={(_, i) => {
-              if (i.offset.y < -40) setExpanded(true)
-              else if (i.offset.y > 50) stopWithUndo()
+            style={{ bottom: miniBottom, height: MINI_H, touchAction: 'none' }}
+            /* swipe up pulls the real player sheet up under the finger (the video rides in
+               its slot); swipe down slides the mini player away to stop */
+            onPanStart={() => {
+              panned.current = true
+              sheetAnim.current?.stop()
+            }}
+            onPan={(_, i) => {
+              sheetY.set(Math.min(vp.h, Math.max(0, vp.h + Math.min(0, i.offset.y))))
+              miniDown.set(Math.max(0, i.offset.y))
+            }}
+            onPanEnd={(_, i) => {
+              if (i.offset.y < -60 || i.velocity.y < -400) {
+                setExpanded(true)
+                animateSheet(0)
+              } else {
+                animateSheet(vp.h)
+                if (i.offset.y > 50 || i.velocity.y > 400) stopWithUndo()
+              }
+              animate(miniDown, 0, { type: 'spring', damping: 30, stiffness: 400 })
+              setTimeout(() => (panned.current = false), 50)
             }}
           >
-            <div className="flex h-full items-center gap-3 pl-[104px] pr-2" onClick={() => setExpanded(true)}>
+            <div className="flex h-full items-center gap-3 pl-[104px] pr-2" onClick={() => !panned.current && setExpanded(true)}>
               <div className="min-w-0 flex-1">
                 <div className="truncate text-[15px] font-semibold tracking-tight">{found.link.title}</div>
                 <div className={`truncate text-[12px] ${error ? 'text-danger' : 'text-label-2'}`}>
